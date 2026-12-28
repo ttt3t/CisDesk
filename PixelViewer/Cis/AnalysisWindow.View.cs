@@ -194,7 +194,8 @@ sealed partial class AnalysisWindow
 		this.Get<TextBlock>("ImageInfo").Text = info;
 		var label = this.Get<TextBlock>("FileName");
 		var description = $"{row.Name}   {row.SceneGroup}   帧 {this.frameIndex + 1}   {f.Layout?.Format ?? row.Type}   {info}  ·  {marks}{(scale < 1 ? "  缩略显示" : "")}";
-		label.Text = this.full ? description : $"{row.SceneGroup}   {row.Name}";
+		var scene = row.SceneSource == "画面均值" ? $"{row.SceneGroup} · 自动" : row.SceneGroup;
+		label.Text = this.full ? description : $"{scene}   {row.Name}";
 		ToolTip.SetTip(label, description);
 	}
 

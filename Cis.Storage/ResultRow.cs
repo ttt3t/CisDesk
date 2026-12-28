@@ -11,9 +11,46 @@ public sealed class ResultRow : Asset
 	public string? Plan { get; set; }
 	public string? MeasureKey { get; set; }
 	public int Expected { get; set; }
-	public int? Width { get; set; }
-	public int? Height { get; set; }
-	public int? Bits { get; set; }
+	public long? AutoWidth { get; set; }
+	public long? AutoHeight { get; set; }
+	public long? AutoBits { get; set; }
+	public int? Width { get => field ?? (int?)this.AutoWidth; set; }
+	public int? Height { get => field ?? (int?)this.AutoHeight; set; }
+	public int? Bits { get => field ?? (int?)this.AutoBits; set; }
+	public string? Signature { get; set; }
+	public string? PreviewLayout { get; set; }
+	public string? Prediction { get; set; }
+
+	// A scene can be adopted for a run only if its input matches the inspected packing.
+	public string? MeanScene(Cis.Core.Recipe draft)
+	{
+		if (!this.Raw || this.Scene is not null || this.PreviewLayout is null || this.Confidence == "低" || this.Issue.Length != 0)
+			return null;
+		var proposed = System.Text.Json.JsonSerializer.Deserialize<Cis.Core.Layout>(this.PreviewLayout, Cis.Core.Recipe.Json)!;
+		var layout = this.Resolve(draft).Input;
+		if (layout is null || layout.CfaAtFileOrigin == "UNKNOWN" || layout.Width != proposed.Width || layout.Height != proposed.Height
+			|| layout.Bits != proposed.Bits || layout.Format != proposed.Format || layout.RowStrideBytes != proposed.RowStrideBytes
+			|| layout.FileHeaderBytes != proposed.FileHeaderBytes || layout.FrameGapBytes != proposed.FrameGapBytes
+			|| layout.FileTrailerBytes != proposed.FileTrailerBytes || layout.Format == "RAW16" &&
+				(layout.BigEndian != proposed.BigEndian || layout.LeftAligned != proposed.LeftAligned))
+			return null;
+		return this.Prediction switch { "Dark" => "dark", "Light" => "flat", _ => null };
+	}
+	public string Confidence { get; set; } = "";
+	public string Evidence { get; set; } = "";
+	public double? ScanMean { get; set; }
+	public double? ScanSaturation { get; set; }
+	public double? CutDn { get; set; }
+
+	// Explicit layout bindings always win. Inference is not used by Asset.Resolve for formal runs.
+	public Cis.Core.Recipe PreviewRecipe(Cis.Core.Recipe draft)
+	{
+		if (this.Plan is not null)
+			return Cis.Core.Recipe.Parse(this.Plan);
+		if (this.Template is null && this.PreviewLayout is not null)
+			return draft with { Input = System.Text.Json.JsonSerializer.Deserialize<Cis.Core.Layout>(this.PreviewLayout, Cis.Core.Recipe.Json) };
+		return this.Resolve(draft);
+	}
 	public int? Frames { get; set; }
 	public int? Candidates { get; set; }
 	public int? Removed { get; set; }
@@ -73,7 +110,7 @@ public sealed class ResultRow : Asset
 	}
 	public string? AutoPlan { get; set; }
 	public string? RuleName { get; set; }
-	public string LayoutState => this.Issue != "" ? this.Issue : this.Width is null ? "布局待确认" :
+	public string LayoutState => this.Issue != "" ? this.Issue : this.Raw && this.RunId == 0 && this.Template is null ? "布局待确认" : this.Width is null ? "布局待确认" :
 		this.SceneGroup == "待确认" ? "场景待确认" : "已确认";
 	public int? RawBad => this.Raw ? this.Bad : null;
 	public int? RawRows => this.Raw ? this.Rows : null;

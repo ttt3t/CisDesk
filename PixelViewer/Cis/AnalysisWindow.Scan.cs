@@ -47,7 +47,7 @@ sealed partial class AnalysisWindow
 			{
 				if (this.catalog != db || !this.scanning)
 					return;
-				this.Message($"扫描核对中    已登记 {n:N0} 个文件，已确认项可直接查看。");
+				this.Message($"扫描与逐图识别中   当前阶段 {n:N0} 个文件   ·   已确认项可直接查看。");
 				if (this.runId == 0 && this.current.Count == 0)
 					_ = this.GuardAsync(() => this.RefreshAsync(true));
 			});
@@ -98,7 +98,7 @@ sealed partial class AnalysisWindow
 					await this.OpenFullAsync();
 			}
 		}
-		this.Message($"扫描完成   共 {scanned:N0} 项   ·   选择“文件索引”查看新文件，使用“分组确认”分别设置布局与场景。");
+		this.Message($"扫描完成   共 {scanned:N0} 项   ·   文件索引显示均值分组。点击“自动识别”查看均值分界，正式测量前请确认布局和场景。");
 	}
 
 	async Task ConfirmGroupAsync(bool sceneOnly)
@@ -119,17 +119,22 @@ sealed partial class AnalysisWindow
 			("当前文件", [ reference ]),
 			("已选", rows.Where(r => selectedIds.Contains(r.Id)).ToArray()),
 			("当前筛选", rows.Where(r => ids.Contains(r.Id)).ToArray()),
+			("同分辨率", rows.Where(r => r.Size == reference.Size).ToArray()),
 			("同字节数 · 同后缀", rows.Where(r => r.Bytes == reference.Bytes && r.Extension == reference.Extension).ToArray()),
 			("同目录", rows.Where(r => Path.GetDirectoryName(r.PathName) == Path.GetDirectoryName(reference.PathName)).ToArray()),
 		};
+		foreach (var g in rows.Where(r => r.Width.HasValue).GroupBy(r => r.Size))
+			groups.Add(($"分辨率 · {g.Key}", g.ToArray()));
+		foreach (var g in rows.Where(r => r.Prediction is not null).GroupBy(r => r.Prediction))
+			groups.Add(($"均值 · {g.Key}", g.ToArray()));
 		foreach (var g in rows.GroupBy(r => r.Suggestion))
 			groups.Add(("场景建议 · " + (string.IsNullOrEmpty(g.Key) ? "未知" : g.Key), g.ToArray()));
 		foreach (var g in rows.GroupBy(r => (r.Bytes, r.Extension)).OrderByDescending(g => g.Count()))
 			groups.Add(($"{g.Key.Extension} · {g.Key.Bytes:N0} B", g.ToArray()));
 		var dialog = new DeskDialog("分组确认   ·   布局和场景分开保存", 870, 755);
-		var scope = Choice(groups.Select(g => $"{g.Name}   ({g.Items.Length})").ToArray(), sceneOnly ? 1 : 3);
+		var scope = Choice(groups.Select(g => $"{g.Name}   ({g.Items.Length})").ToArray(), sceneOnly ? 1 : reference.Width.HasValue ? 3 : 4);
 		var mode = Choice([ "只设置解析模板", "只设置场景", "保存项目规则", "停用规则", "重新识别", "撤销最近一次分组设置" ], sceneOnly ? 1 : 0);
-		var scene = Choice([ "Dark · 暗场", "Light · 亮场", "其他", "待确认" ], 3);
+		var scene = Choice([ "Dark · 暗场", "Light · 亮场", "其他", "待确认", "采用各图均值" ], 4);
 		var phase = Choice([ "待确认", "RGGB", "GRBG", "GBRG", "BGGR", "UNKNOWN" ]);
 		var token = new TextBox { PlaceholderText = "例如 S5 Dark，多个完整词用空格分隔" };
 		var auto = new CheckBox { Content = "以后匹配时自动分析", IsChecked = false };
@@ -182,7 +187,7 @@ sealed partial class AnalysisWindow
 			note.Text = m switch
 			{
 				0 => "每行一种候选，按首、中、末抽样。点击小图选布局。相位选 UNKNOWN 可灰度浏览，不做正式分析。",
-				1 => "场景只作用于后续运行，原有尺寸和位深不变。",
+				1 => "采用各图均值时，按每张图的预测分别保存 Dark 或 Light。手工锁定、清单、低置信和无均值项会跳过。",
 				2 => $"使用当前草稿 {this.draft.RecipeId} · {this.draft.Scene}，单独保存项目规则。命中示例  " + string.Join("、", chosen.Take(3).Select(r => r.Name)),
 				3 => "停用后不再对新文件自动套用，历史结果保留。",
 				4 => "重新匹配当前项目的规则，不重写历史结果。",
@@ -206,25 +211,31 @@ sealed partial class AnalysisWindow
 			phase.SelectedIndex = 0;
 			var set = groups[scope.SelectedIndex].Items;
 			var samples = set.Length == 0 ? [] : new[] { set[0], set[set.Length / 2], set[^1] }.DistinctBy(r => r.Id).ToArray();
-			if (samples.Length > 0 && samples[0].Issue.Length == 0)
+			// Show the per-file choices of the whole group, with alternatives from each sampled file.
+			var known = Library.ParseSizes(db.Preference("raw-sizes") ?? Library.DefaultSizes);
+			var candidates = await Task.Run(() =>
 			{
-				var detected = await Task.Run(() =>
+				var found = new List<Layout>();
+				foreach (var row in set.Where(r => r.PreviewLayout is not null).DistinctBy(r => r.PreviewLayout))
+					found.Add(row.PreviewRecipe(new Recipe()).Input!);
+				foreach (var row in samples.Where(r => r.Issue.Length == 0))
 				{
-					using var stream = File.OpenRead(samples[0].PathName);
-					return RawImageDetection.Detect(stream, samples[0].Name, ct);
-				}, ct);
-				if (ct.IsCancellationRequested || version != generation)
-					return;
-				foreach (var c in detected?.Candidates.Take(5) ?? [])
-				{
-					if (c.FormatName.EndsWith("Packed", StringComparison.Ordinal) ||
-						c.FormatName.EndsWith("MIPI", StringComparison.Ordinal) && (c.ByteOrdering != ByteOrdering.BigEndian || c.EffectiveBits == 14))
-						continue;
-					var named = c.FormatName.Contains("16") ? "RAW16" : c.EffectiveBits == 8 ? "RAW8" : $"MIPI_RAW{c.EffectiveBits}";
-					options.Add(($"{c.Summary}", new Layout { Format = named, Width = c.Width, Height = c.Height,
-						EffectiveBits = c.EffectiveBits, BigEndian = c.ByteOrdering == ByteOrdering.BigEndian, LeftAligned = c.FormatName.EndsWith("MSB", StringComparison.Ordinal),
-						RowStrideBytes = c.RowStride, WhiteLevelDn = (1 << c.EffectiveBits) - 1, CfaAtFileOrigin = "RGGB" }));
+					using var stream = File.OpenRead(row.PathName);
+					var detection = RawLayoutDetection.Detect(stream, row.PathName, ct, known, true);
+					foreach (var candidate in detection?.Candidates ?? [])
+					{
+						if (candidate.AsLayout() is { } input)
+							found.Add(input);
+					}
 				}
+				return found.DistinctBy(x => (x.Width,x.Height,x.RowStrideBytes,x.Format,x.Bits,x.BigEndian,x.LeftAligned)).ToArray();
+			}, ct);
+			if (ct.IsCancellationRequested || version != generation)
+				return;
+			foreach (var input in candidates)
+			{
+				var order = input.Format == "RAW16" ? (input.BigEndian ? "BE" : "LE") + (input.LeftAligned ? " MSB" : " LSB") : "";
+				options.Add(($"{input.Width}×{input.Height} · {input.Format} · {input.Bits} bit {order}", input));
 			}
 			layout.ItemsSource = options.Select(o => o.Name).ToArray();
 			layout.SelectedIndex = options.Count > 0 ? 0 : -1;
@@ -321,12 +332,17 @@ sealed partial class AnalysisWindow
 		if (operation <= 1)
 		{
 			var input = operation == 0 ? Current() : null;
-			var name = operation == 0 ? null : new[] { "dark", "flat", "other", "unknown" }[scene.SelectedIndex];
+			var name = operation == 0 ? null : new[] { "dark", "flat", "other", "unknown", "mean" }[scene.SelectedIndex];
 			var update = await Task.Run(() => db.Confirm(chosen, input, name));
+			if (operation == 0)
+				await this.BusyAsync(ct => { library.Recognize(ct); return Task.CompletedTask; });
 			this.Message($"已应用 {update.Applied} 个文件，跳过 {update.Skipped} 个。");
 		}
 		else if (operation == 5)
+		{
 			db.UndoConfirmation();
+			await this.BusyAsync(ct => { library.Recognize(ct); return Task.CompletedTask; });
+		}
 		else
 		{
 			if (operation == 2)
@@ -335,7 +351,7 @@ sealed partial class AnalysisWindow
 				db.SaveRule(rules[rule.SelectedIndex], false);
 			await this.BusyAsync(async ct =>
 			{
-				library.Recognize(ct);
+				library.Recognize(ct, force: operation == 4);
 				await library.AutoAnalyzeAsync(this.engine!, this.workers, null, ct);
 			});
 		}

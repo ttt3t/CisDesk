@@ -13,6 +13,7 @@
 + Added support for estimating dimensions, effective bits, byte ordering and packing when opening headerless RAW files.
 + Added a local workspace for batch RAW, JPEG and PNG measurements, defect review and comparison of recipe versions.
 + Added column filters, mixed-folder recognition and independent overlay, color and demosaicing controls to CIS Desk.
++ Added per-file RAW layout inference and dark/light grouping by full-image mean within each resolution.
 + Added support for specifying black and white levels of `L16` format.
 + Added support for specifying insets of each edge of image.
 + Added support for color pre-correction of RGB and ARGB formats.

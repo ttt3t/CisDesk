@@ -350,7 +350,7 @@ sealed partial class AnalysisWindow : Window
 					var selected = await this.StorageProvider.OpenFilePickerAsync(new()
 					{
 						Title = "选择图像", AllowMultiple = true,
-						FileTypeFilter = [ new("图像") { Patterns = [ "*.raw", "*.bin", "*.jpg", "*.jpeg", "*.png" ] } ],
+						FileTypeFilter = [ new("图像") { Patterns = [ "*.raw", "*.raw8", "*.raw10", "*.raw12", "*.raw14", "*.raw16", "*.bayer", "*.bggr", "*.gbrg", "*.rggb", "*.grbg", "*.bin", "*.jpg", "*.jpeg", "*.png" ] } ],
 					});
 					if (selected.Count > 0)
 						await this.ImportAsync(selected.Select(i => i.TryGetLocalPath()).OfType<string>().ToArray());
@@ -366,6 +366,7 @@ sealed partial class AnalysisWindow : Window
 				case "Rescan":
 					await this.ScanAsync([], false);
 					break;
+				case "AutoDetect": await this.AutoSettingsAsync(); break;
 				case "Recognize": await this.ConfirmGroupAsync(false); break;
 				case "Reset":
 					this.ResetFilter();
@@ -547,7 +548,7 @@ sealed partial class AnalysisWindow : Window
 			if (id == 0 && !token.IsCancellationRequested)
 			{
 				var stats = db.ScanStatus();
-				rates = $"已发现 {stats.Total:N0}    ·    已确认 {stats.Ready:N0}    ·    待确认 {stats.Pending:N0}    ·    异常 {stats.Invalid:N0}";
+				rates = $"已发现 {stats.Total:N0}    ·    正式确认 {stats.Ready:N0}    ·    待确认 {stats.Pending:N0}（其中已按均值分场 {stats.Auto:N0}）    ·    异常 {stats.Invalid:N0}";
 			}
 			return (result.Rows, result.Count, rates);
 		}).ContinueWith(t => t.IsCanceled || token.IsCancellationRequested ? default : t.GetAwaiter().GetResult(), TaskScheduler.Default);
@@ -558,6 +559,8 @@ sealed partial class AnalysisWindow : Window
 		this.filter = filter;
 		this.distribution = dist;
 		this.binding = true;
+		foreach (var col in this.grid.Columns.Where(c => c.Tag is "ScanMean" or "ScanSaturation" or "CutDn" or "Confidence"))
+			col.IsVisible = id == 0 && (filter.Visible is null || filter.Visible.Contains((string)col.Tag!));
 		this.grid.ItemsSource = data.Rows;
 		var target = this.selectOnPage == 0 ? data.Rows.FirstOrDefault() : this.selectOnPage == 1 ? data.Rows.LastOrDefault()
 			: data.Rows.FirstOrDefault(r => r.Id == previous) ?? data.Rows.FirstOrDefault(r => this.picked.Contains(r.Id)) ?? data.Rows.FirstOrDefault();
@@ -583,7 +586,7 @@ sealed partial class AnalysisWindow : Window
 		this.Get<TextBlock>("Page").Text = $"{this.page + 1} / {Math.Max(1, (this.count + PageSize - 1) / PageSize)}";
 		this.Get<Button>("Resume").IsEnabled = this.runs.Any(r => r.Id == id && (r.State is "已取消" or "中断"));
 		this.Get<Button>("Judge").IsEnabled = id > 0;
-		this.Get<Button>("Export").IsEnabled = id > 0;
+		this.Get<Button>("Export").IsEnabled = this.count > 0;
 	}
 
 	void ResetFilter()

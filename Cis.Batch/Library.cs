@@ -37,7 +37,7 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 		}
 		foreach (var group in inputs.Where(File.Exists).Where(FrameDecoder.Supported).GroupBy(path => roots.FirstOrDefault(r => Below(path,r)) ?? Path.GetDirectoryName(path)!))
 			catalog.Index(group.Key, false, this.Read(group.Key, group, ct), null, ct);
-		this.Recognize(ct);
+		this.Recognize(ct, progress);
 		return catalog.Query(0, new(), 0, 0).Count;
 	}
 
@@ -99,8 +99,8 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 			string? suggestion = null;
 			if (type == "RAW")
 			{
-				var dark = Regex.IsMatch(relative, @"(?i)(?<![a-z0-9])(?:dark|otpdark)(?![a-z0-9])");
-				var light = Regex.IsMatch(relative, @"(?i)(?<![a-z0-9])(?:light|otplight|flat)(?![a-z0-9])");
+				var dark = Regex.IsMatch(Path.Combine(Path.GetFileName(root),relative), @"(?i)(?<![a-z0-9])(?:dark|otpdark)(?![a-z0-9])");
+				var light = Regex.IsMatch(Path.Combine(Path.GetFileName(root),relative), @"(?i)(?<![a-z0-9])(?:light|otplight|flat)(?![a-z0-9])");
 				suggestion = dark && light ? "冲突" : dark ? "Dark" : light ? "Light" : null;
 			}
 			long bytes = 0, stamp = 0;
@@ -175,78 +175,197 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 			var files = recursive ? this.Walk(path, ct) : catalog.Query(0, new(), 0, -1, false).Rows.Where(a => a.RootId == id).Select(a => a.PathName);
 			catalog.Index(path, recursive, this.Read(path, files, ct), progress, ct);
 		}
-		this.Recognize(ct);
+		this.Recognize(ct, progress);
 	}
 
-	public void Recognize(CancellationToken ct)
+	public const string DefaultSizes = "640x480,1280x720,1920x1080,2048x1536,2560x1440,2592x1944,2600x1952,3264x2448,3272x2456,3840x2160,4000x3000,4032x3024,4096x2160";
+
+	public static HashSet<(int Width, int Height)> ParseSizes(string text)
+	{
+		var sizes = new HashSet<(int,int)>();
+		foreach (var word in text.Split([ ',', '，', ' ', '\r', '\n', ';' ], StringSplitOptions.RemoveEmptyEntries))
+		{
+			var pair = word.Split('x','X','×');
+			if (pair.Length != 2 || !int.TryParse(pair[0], out var w) || !int.TryParse(pair[1], out var h)
+				|| w < 16 || h < 16 || w > 65535 || h > 65535 || (long)w * h > 40000000)
+				throw new FormatException("常用分辨率请填写为 1920x1080,2600x1952");
+			sizes.Add((w,h));
+		}
+		return sizes;
+	}
+
+	// Inspect every revision independently before comparing whole-frame means by resolution.
+	public void Recognize(CancellationToken ct, Action<int>? progress = null, bool force = false)
 	{
 		var rules = catalog.Rules();
-		if (rules.Length == 0)
-			return;
-		for (var skip = 0; ; skip += 200)
+		var sizeText = catalog.Preference("raw-sizes") ?? DefaultSizes;
+		var sizes = ParseSizes(sizeText);
+		var rows = catalog.Query(0, new(Group: "RAW"), 0, -1, false, ct: ct).Rows;
+		var samples = new List<(ResultRow Row, Layout Layout, bool Uncertain)>();
+		var readings = new List<ScanReading>();
+		var ambiguous = new List<(ResultRow Row, RawLayoutDetection Detection)>();
+		var unboundKey = Recipe.Digest("mean-v3/" + sizeText);
+		var work = rows.Where(r => r.Issue.Length == 0 || r.Issue.StartsWith("规则")).ToArray();
+		var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
+		var inspected = 0;
+		foreach (var chunk in work.Chunk(32))
 		{
-			var rows = catalog.Query(0, new(Group: "RAW"), skip, 200, false).Rows;
-			if (rows.Count == 0)
-				break;
-			foreach (var row in rows)
+			// Decode on a bounded set of workers. Group membership is resolved only after all files have been checked.
+			var outcomes = new (Layout? Input, bool Uncertain, RawLayoutDetection? Ambiguous)[chunk.Length];
+			Parallel.For(0, chunk.Length, parallel, i =>
 			{
-				ct.ThrowIfCancellationRequested();
 				gate?.Wait(ct);
-				if (row.Issue != "" || row.Hash is not null)
-					continue;
-				var input = rules.FirstOrDefault(r => r.Matches(row.RelativePath) && r.Plan.Input!.Fits(row.Bytes))?.Plan.Input;
-				if (input is null)
-					continue;
-				// Sparse two-row strips provide scene evidence only; they never produce a measurement.
+				outcomes[i] = Inspect(chunk[i]);
+			});
+			for (var i = 0; i < chunk.Length; ++i)
+			{
+				var row = chunk[i];
+				var (layout, uncertain, unresolved) = outcomes[i];
+				if (row.ScanMean is not null && layout is not null)
+					samples.Add((row, layout, uncertain));
+				else if (unresolved is not null)
+					ambiguous.Add((row, unresolved));
+				else
+					readings.Add(new(row.Revision, row.Signature!, null, null, null, null, null, "低", "布局有歧义、暂不可读或文件长度不符，请核对模板"));
+			}
+			inspected += chunk.Length;
+			progress?.Invoke(inspected);
+		}
+
+		(Layout?, bool, RawLayoutDetection?) Inspect(ResultRow row)
+		{
+			var matching = rules.Where(r => r.Matches(row.RelativePath) && r.Plan.Input!.Fits(row.Bytes)).Take(2).ToArray();
+			var input = row.Template is not null && row.LayoutSource != "规则" ? JsonSerializer.Deserialize<Layout>(row.Template, Recipe.Json)
+				: matching.Length == 1 ? matching[0].Plan.Input : null;
+			var signature = input is null ? unboundKey : Recipe.Digest("mean-v3/" + JsonSerializer.Serialize(input, Recipe.Json));
+			var uncertain = row.Signature == signature + "/estimated";
+			RawLayoutDetection? unresolved = null;
+			if (!force && (row.Signature == signature || uncertain) && row.PreviewLayout is not null && row.ScanMean.HasValue)
+				input = JsonSerializer.Deserialize<Layout>(row.PreviewLayout, Recipe.Json);
+			else
+			{
+				row.ScanMean = null;
+				row.ScanSaturation = null;
+				row.Prediction = null;
+				row.Signature = signature;
+				row.PreviewLayout = null;
+				uncertain = false;
 				try
 				{
 					using var stream = File.OpenRead(row.PathName);
-					var sample = SuggestScene(stream, row.PathName, input, ct);
-					if (sample is null)
-						continue;
-					row.Suggestion = !string.IsNullOrEmpty(row.Suggestion) && row.Suggestion != sample ? "冲突" : sample;
+					if (input is null && (row.Extension != ".bin" || Regex.IsMatch(row.Name, @"\d{2,5}[xX×]\d{2,5}")))
+					{
+						var detection = RawLayoutDetection.Detect(stream, row.PathName, ct, sizes, true);
+						if (detection is { AutoApply:true })
+						{
+							input = detection.Candidates[0].AsLayout();
+							uncertain = detection.IsUncertain;
+						}
+						else if (detection is not null && row.Extension == ".raw")
+							unresolved = detection;
+					}
+					if (input is not null && input.Fits(stream.Length) && stream.Length == row.Bytes)
+					{
+						ReadMean(row, input, stream, ct);
+						if (uncertain)
+							row.Signature = signature + "/estimated";
+					}
 				}
-				catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+				catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or OverflowException)
 				{
 					row.Suggestion = "冲突";
 				}
 			}
-			catalog.ApplyRules(rows, rules, ct);
+			return (input, uncertain, unresolved);
 		}
-	}
 
-	public static string? SuggestScene(Stream stream, string path, Layout input, CancellationToken ct)
-	{
-		if (input.Height < 4 || input.Width < 8 || input.CfaAtFileOrigin == "UNKNOWN")
-			return null;
-		var values = new List<double>();
-		double gradient = 0;
-		for (var k = 1; k <= 3; ++k)
+		// Resolve flat frames only when independent evidence agrees on a single candidate.
+		// Never use a borrowed layout as evidence for another file or as a formal binding.
+		var borrowed = new HashSet<long>();
+		var peers = samples.Where(s => s.Row.Extension == ".raw" && s.Layout.FrameCount == 1
+				&& s.Layout is { FileHeaderBytes: 0, FileTrailerBytes: 0 })
+			.GroupBy(s => s.Row.Bytes).Where(g => g.Count() >= 2)
+			.ToDictionary(g => g.Key, g => g.Select(s => (s.Layout.Width, s.Layout.Height, s.Layout.Format,
+				s.Layout.RowStrideBytes, s.Layout.BigEndian, s.Layout.LeftAligned, s.Layout.Bits)).Distinct().ToArray());
+		foreach (var (row, detection) in ambiguous)
 		{
-			var first = input.FileHeaderBytes + (long)((input.Height - 2) * k / 4 & ~1) * input.RowStrideBytes;
-			var strip = input with { FileHeaderBytes = first, FileTrailerBytes = stream.Length - first - 2L * input.RowStrideBytes,
-				FrameCount = 1, FrameGapBytes = 0, Height = 2, ActiveRectXYWH = null };
-			var frame = FrameDecoder.Decode(stream, path, strip, 0, ct);
-			for (var y = 0; y < 2; ++y)
+			ct.ThrowIfCancellationRequested();
+			gate?.Wait(ct);
+			if (peers.TryGetValue(row.Bytes, out var matches) && matches.Length == 1)
 			{
-				for (var x = 0; x < input.Width - 2; x += Math.Max(1, input.Width / 257) | 1)
+				var peer = matches[0];
+				var input = detection.Candidates.Select(c => c.AsLayout()).FirstOrDefault(l => l is not null
+					&& (l.Width, l.Height, l.Format, l.RowStrideBytes, l.BigEndian, l.LeftAligned) ==
+					(peer.Width, peer.Height, peer.Format, peer.RowStrideBytes, peer.BigEndian, peer.LeftAligned)
+					&& l.Bits <= peer.Bits);
+				if (input is not null && sizes.Contains((input.Width, input.Height)))
 				{
-					var black = input.BlackLevelDn[frame.Phase(x,y)];
-					var i = y * input.Width + x;
-					var scale = input.WhiteLevelDn - black;
-					values.Add((double)(frame.Samples[i] - black) / scale);
-					gradient += (double)Math.Abs(frame.Samples[i] - frame.Samples[i + 2]) / scale;
+					input = input with { EffectiveBits = peer.Bits, WhiteLevelDn = (1 << peer.Bits) - 1 };
+					try
+					{
+						using var stream = File.OpenRead(row.PathName);
+						ReadMean(row, input, stream, ct);
+						row.Signature = "peer";
+						borrowed.Add(row.Revision);
+						samples.Add((row, input, true));
+						continue;
+					}
+					catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+					{
+						row.Suggestion = "冲突";
+					}
 				}
 			}
+			readings.Add(new(row.Revision, row.Signature!, null, null, null, null, null, "低", "候选不唯一，请核对模板"));
 		}
-		values.Sort();
-		if (values[values.Count / 10] >= .99)
-			return "饱和";
-		if (values[values.Count * 9 / 10] < .04)
-			return "Dark";
-		if (values[values.Count / 2] is > .18 and < .88 && gradient / values.Count < .03)
-			return "Light";
-		return null;
+
+		foreach (var group in samples.GroupBy(s => (s.Layout.Width, s.Layout.Height)))
+		{
+			ct.ThrowIfCancellationRequested();
+			var key = $"mean/{group.Key.Width}x{group.Key.Height}";
+			var custom = catalog.Preference(key);
+			var boundary = SceneBoundary.Estimate(group.Where(s => !borrowed.Contains(s.Row.Revision)).Select(s => s.Row.ScanMean!.Value / ((1 << s.Layout.Bits) - 1)),
+				string.IsNullOrEmpty(custom) ? null : double.Parse(custom, System.Globalization.CultureInfo.InvariantCulture));
+			var count = group.Count();
+			foreach (var (row, layout, uncertain) in group)
+			{
+				var scale = (1 << layout.Bits) - 1;
+				var level = row.ScanMean!.Value / scale;
+				var predicted = boundary.Classify(level);
+				row.Prediction = predicted;
+				var conflict = row.Suggestion == "冲突" || !string.IsNullOrEmpty(row.Suggestion) && predicted is not null && row.Suggestion != predicted;
+				var near = Math.Abs(level - boundary.Cut) < .03;
+				var confidence = predicted is null || conflict || borrowed.Contains(row.Revision) ? "低" : uncertain || near || boundary.DarkCenter is null ? "中" : "高";
+				var basis = $"{layout.Width}×{layout.Height} · {count} 张 · {boundary.Method} · 均值 {row.ScanMean:F2} DN ({level:P2})";
+				basis += boundary.Conservative ? " · ≤12% 暗 / ≥20% 亮" : $" · 分界 {boundary.Cut * scale:F2} DN";
+				if (boundary.DarkCenter is { } dark)
+					basis += $" · 暗组中位 {dark * scale:F2} DN";
+				if (!string.IsNullOrEmpty(row.Suggestion))
+					basis += $" · 路径 {row.Suggestion}";
+				if (conflict)
+					basis += " · 线索冲突，请核对";
+				if (borrowed.Contains(row.Revision))
+					basis += " · 同批布局辅助，仅供预览";
+				if (uncertain)
+					basis += " · 布局或位深为估计值";
+				readings.Add(new(row.Revision, row.Signature!, row.PreviewLayout, row.ScanMean, row.ScanSaturation,
+					boundary.Conservative ? null : boundary.Cut * scale, predicted, confidence, basis));
+			}
+		}
+		catalog.SaveReadings(readings);
+		if (rules.Length > 0)
+			catalog.ApplyRules(rows, rules, ct);
+	}
+
+	// Only publish evidence from a complete revision of the source.
+	static void ReadMean(ResultRow row, Layout input, FileStream stream, CancellationToken ct)
+	{
+		var stats = FrameDecoder.MeasureBrightness(stream, input, ct);
+		if (File.GetLastWriteTimeUtc(row.PathName).Ticks != row.Stamp || stream.Length != row.Bytes)
+			throw new IOException("读取时源文件发生变化");
+		row.ScanMean = stats.Mean;
+		row.ScanSaturation = stats.Saturation;
+		row.PreviewLayout = JsonSerializer.Serialize(input, Recipe.Json);
 	}
 
 	public async Task<long> AutoAnalyzeAsync(BatchEngine engine, int workers, Action<BatchProgress>? progress, CancellationToken ct)

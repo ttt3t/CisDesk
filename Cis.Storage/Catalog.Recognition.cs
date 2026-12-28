@@ -8,16 +8,24 @@ public sealed partial class Catalog
 {
 	public const string Locked = "手工锁定";
 
-	public (int Total, int Ready, int Pending, int Invalid) ScanStatus()
+	public (int Total, int Ready, int Pending, int Invalid, int Auto) ScanStatus()
 	{
 		using var db = this.Open();
-		return db.QuerySingle<(int,int,int,int)>("""
+		return db.QuerySingle<(int,int,int,int,int)>("""
 			SELECT count(*),count(*) FILTER(WHERE Issue='' AND Ready),count(*) FILTER(WHERE Issue='' AND NOT Ready),
-				count(*) FILTER(WHERE Issue<>'') FROM
-				(SELECT Issue, (Type<>'RAW' OR (Width IS NOT NULL AND coalesce(Scene,'unknown')<>'unknown'
+				count(*) FILTER(WHERE Issue<>''),count(*) FILTER(WHERE Issue='' AND NOT Ready AND Predicted) FROM
+				(SELECT Issue, (e.Prediction IS NOT NULL AND a.Scene IS NULL) Predicted, (Type<>'RAW' OR (Width IS NOT NULL AND coalesce(Scene,'unknown')<>'unknown'
 				AND coalesce(json_extract(a.Template,'$.cfaAtFileOrigin'),'UNKNOWN')<>'UNKNOWN')) Ready
-				FROM Asset a LEFT JOIN Recognition r ON r.Revision=a.Revision)
+				FROM Asset a LEFT JOIN Recognition r ON r.Revision=a.Revision LEFT JOIN ScanReading e ON e.Revision=a.Revision)
 			""");
+	}
+
+	public void SaveReadings(IEnumerable<ScanReading> readings)
+	{
+		this.Write((db, tx) => db.Execute("""
+			INSERT OR REPLACE INTO ScanReading(Revision,Signature,PreviewLayout,ScanMean,ScanSaturation,CutDn,Prediction,Confidence,Evidence)
+			VALUES(@Revision,@Signature,@PreviewLayout,@ScanMean,@ScanSaturation,@CutDn,@Prediction,@Confidence,@Evidence)
+			""", readings, tx));
 	}
 
 	public string? Preference(string key)
@@ -111,6 +119,9 @@ public sealed partial class Catalog
 			{
 				if (!row.Raw || row.Issue != "" && !row.Issue.StartsWith("规则") || rows.Count > 1 && (scene is null ? row.LayoutSource : row.SceneSource) == Locked)
 					continue;
+				var selectedScene = scene == "mean" ? row.Prediction switch { "Dark" => "dark", "Light" => "flat", _ => null } : scene;
+				if (scene == "mean" && (selectedScene is null || row.SceneSource is Locked or "清单" || row.Confidence == "低"))
+					continue;
 				int? frames = null;
 				if (layout is not null)
 				{
@@ -140,7 +151,7 @@ public sealed partial class Catalog
 				}
 				else
 				{
-					db.Execute("UPDATE Asset SET Scene=@scene WHERE Revision=@id", new { id, scene }, tx);
+					db.Execute("UPDATE Asset SET Scene=@selectedScene WHERE Revision=@id", new { id, selectedScene }, tx);
 					db.Execute("UPDATE Recognition SET SceneSource=@source,AutoPlan=NULL,RuleName=NULL WHERE Revision=@id", new { id, source }, tx);
 				}
 				++applied;
@@ -171,8 +182,6 @@ public sealed partial class Catalog
 					continue;
 				var matches = rules.Where(r => r.Matches(row.RelativePath)).ToList();
 				var revision = row.Revision;
-				if (matches.Count > 0)
-					db.Execute("UPDATE Recognition SET Suggestion=@Suggestion WHERE Revision=@revision",new { row.Suggestion, revision },tx);
 				if (matches.Count == 0)
 				{
 					if (row.RuleName is not null)
@@ -186,9 +195,10 @@ public sealed partial class Catalog
 				var lockedLayout = row.LayoutSource is Locked or "组确认" or "清单";
 				var lockedScene = row.SceneSource is Locked or "组确认" or "清单";
 				var scene = rule?.Plan.Scene;
-				var conflict = eligible.Length != 1 || row.Suggestion is "冲突" or "饱和" || lockedLayout && row.Template != template ||
+				var conflict = eligible.Length != 1 || row.Suggestion == "冲突" || row.ScanMean is null || lockedLayout && row.Template != template ||
 					lockedScene && scene != "unknown" && scene != row.Scene ||
-					scene == "dark" && row.Suggestion == "Light" || scene == "flat" && row.Suggestion == "Dark";
+					scene == "dark" && (row.Suggestion == "Light" || row.Prediction == "Light") ||
+					scene == "flat" && (row.Suggestion == "Dark" || row.Prediction == "Dark");
 				if (conflict)
 				{
 					db.Execute("UPDATE Recognition SET AutoPlan=NULL WHERE Revision=@revision", new { revision }, tx);

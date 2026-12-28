@@ -166,7 +166,9 @@ public class Upgrade
 		db.Confirm(rows.Where(r=>r.Extension==".raw").ToArray(), Vectors.A.Input, null);
 		Assert.That(db.Query(0,new(Choices:new(){ ["SceneGroup"]=[ "Dark" ] })).Rows.Single().Size, Is.EqualTo("96×64"));
 		db.UndoConfirmation();
-		Assert.That(db.Query(0,new(Group:"RAW")).Rows.All(r=>r.Width is null), Is.True);
+		var restored = db.Query(0,new(Group:"RAW")).Rows;
+		Assert.That(restored.All(r => r.Template is null), Is.True);
+		Assert.That(restored.Select(r => r.Size), Is.EqualTo(rows.Where(r => r.Raw).Select(r => r.Size)));
 		db.SaveRule(new("S5 Flat", Vectors.A, true));
 		db.SaveRule(new("S5 Dark", Vectors.A with { Scene = "dark" }, true));
 		lib.Recognize(CancellationToken.None);

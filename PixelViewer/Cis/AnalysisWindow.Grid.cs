@@ -30,7 +30,7 @@ sealed partial class AnalysisWindow
 	// Thumbnails are disposable view-only copies. Never use their pixels for measurement or full-size review.
 	Control FileCell(ResultRow row, TextBlock label)
 	{
-		if (row.Width is null || row.Issue != "" || row.Raw && row.Template is null && row.Plan is null)
+		if (row.Width is null || row.Issue != "" || row.Raw && row.Template is null && row.Plan is null && row.PreviewLayout is null)
 			return label;
 		var image = new Image { Width = 30, Height = 27, Margin = new(5,0,0,0), Stretch = Stretch.Uniform };
 		var panel = new DockPanel();
@@ -48,7 +48,7 @@ sealed partial class AnalysisWindow
 		{
 			pending = new();
 			var ct = pending.Token;
-			var identity = (row.Revision, row.Plan ?? row.Template);
+			var identity = (row.Revision, row.Plan ?? row.Template ?? row.PreviewLayout);
 			var db = this.catalog;
 			try
 			{
@@ -60,7 +60,7 @@ sealed partial class AnalysisWindow
 					{
 						thumbnail = await Task.Run(() =>
 						{
-							var recipe = row.Plan is null ? row.Resolve(new Recipe()) : Recipe.Parse(row.Plan);
+							var recipe = row.PreviewRecipe(new Recipe());
 							var frame = BatchEngine.Preview(row, recipe, 0, ct);
 							var step = Math.Max(1, (Math.Max(frame.Width, frame.Height) + 47) / 48);
 							return (PreviewPixels.Bgra(frame, step, -1, 1, true, ct), (frame.DisplayWidth + step - 1) / step,
@@ -135,9 +135,9 @@ sealed partial class AnalysisWindow
 					ToolTip.SetTip(label, sort switch
 					{
 						"FileName" => row.PathName,
-						"SceneGroup" => $"{row.Scene} · {row.SceneSource}  {row.Suggestion}",
+						"SceneGroup" or "ScanMean" or "Confidence" or "ScanSaturation" or "CutDn" => $"{row.SceneGroup} · {row.SceneSource}  {row.Evidence}",
 						"Rg" => row.RatioHint,
-						"Resolution" => $"{row.DetectedFormat}  {row.LayoutSource}  {row.Size}",
+						"Resolution" => $"{row.DetectedFormat}  {row.LayoutSource}  {row.Size}  {row.Evidence}",
 						_ => explanation,
 					});
 					if (jump)
@@ -165,7 +165,11 @@ sealed partial class AnalysisWindow
 		}
 		Add("文件名", "FileName", 180, r => r.Name);
 		Add("分辨率", "Resolution", 122, r => r.Size);
-		Add("场景", "SceneGroup", 102, r => r.SceneGroup == "待确认" && !string.IsNullOrEmpty(r.Suggestion) ? "建议 " + r.Suggestion : r.SceneGroup);
+		Add("场景", "SceneGroup", 110, r => r.SceneSource == "画面均值" ? $"{r.SceneGroup} · 自动" : r.SceneGroup == "待确认" && !string.IsNullOrEmpty(r.Suggestion) ? "建议 " + r.Suggestion : r.SceneGroup);
+		Add("全图均值", "ScanMean", 114, r => r.ScanMean);
+		Add("饱和率", "ScanSaturation", 94, r => r.ScanSaturation?.ToString("P2"));
+		Add("置信度", "Confidence", 92, r => r.Confidence);
+		Add("分界 DN", "CutDn", 99, r => r.CutDn);
 		Add("扩展名", "Extension", 90, r => r.Extension);
 		Add("R/G", "Rg", 96, r => r.Rg);
 		Add("结论", "Status", 95, r => r.State);

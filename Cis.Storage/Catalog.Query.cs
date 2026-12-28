@@ -9,7 +9,7 @@ public sealed partial class Catalog
 		"Candidates", "Removed", "Bad", "Bright", "Dark", "Isolated", "Rows", "Columns", "Lines", "Clusters", "MaxArea", "Longest",
 		"Mean", "Sdv", "Rg", "Bg", "GrGb", "Saturation", "Label", "Lot", "Wafer", "Site", "DieX", "DieY",
 		"Scene", "SampleId", "DeltaBad", "DeltaLines", "DeltaClusters", "Compared", "Duplicate", "Extension", "Resolution", "SceneGroup", "HBin", "SBin", "FileName", "Note", "Reason",
-		"DetectedFormat", "LayoutSource", "SceneSource", "LayoutState", "RuleName", "DirectoryName", "Previous", "ImageBad", "Horizontal", "Vertical", "RawBad", "RawRows", "RawColumns" ];
+		"DetectedFormat", "LayoutSource", "SceneSource", "LayoutState", "RuleName", "DirectoryName", "Previous", "ImageBad", "Horizontal", "Vertical", "RawBad", "RawRows", "RawColumns", "ScanMean", "ScanSaturation", "Confidence", "Prediction", "CutDn" ];
 
 	public (int Count, List<ResultRow> Rows) Query(long runId, Filter filter, int offset = 0, int limit = 200, bool count = true,
 		Distribution? facets = null, CancellationToken ct = default, string? choicesFor = null)
@@ -42,8 +42,8 @@ public sealed partial class Catalog
 		}
 		var join = runId == 0 ? "LEFT JOIN" : "JOIN";
 		var scene = runId == 0 ? "a.Scene" : "CASE WHEN json_extract(i.Meta,'$.subtype')='other' THEN 'other' ELSE COALESCE(json_extract(p.Json,'$.scene'),'unknown') END";
-		var width = runId == 0 ? "rec.Width" : "i.Width";
-		var height = runId == 0 ? "rec.Height" : "i.Height";
+		var width = runId == 0 ? "coalesce(rec.Width,json_extract(e.PreviewLayout,'$.width'))" : "i.Width";
+		var height = runId == 0 ? "coalesce(rec.Height,json_extract(e.PreviewLayout,'$.height'))" : "i.Height";
 		var validRg = "a.Type='RAW' AND " + scene + "='flat' AND i.Status IN ('PASS','FAIL','仅统计')";
 		var query = $$"""
 			SELECT a.Id, a.RootId, r.Path Root, a.RelativePath, a.Type, v.Id Revision, v.Bytes, v.Stamp, v.Hash,
@@ -52,11 +52,14 @@ public sealed partial class Catalog
 				suffix(a.RelativePath) Extension, leaf(a.RelativePath) FileName, r.Path||'/'||a.RelativePath DirectoryName,
 				CASE WHEN {{width}} IS NULL OR {{height}} IS NULL THEN '待确认' ELSE {{width}}||'×'||{{height}} END Resolution,
 				CASE WHEN a.Type<>'RAW' THEN '其他' WHEN {{scene}}='dark' THEN 'Dark' WHEN {{scene}}='flat' THEN 'Light'
-					WHEN {{scene}}='other' THEN '其他' ELSE '待确认' END SceneGroup,
+					WHEN {{scene}}='other' THEN '其他' WHEN @runId=0 AND a.Scene IS NULL THEN coalesce(e.Prediction,'待确认') ELSE '待确认' END SceneGroup,
+				e.Signature,e.PreviewLayout,e.Prediction,e.Confidence,e.Evidence,e.ScanMean,e.ScanSaturation,e.CutDn,
+				json_extract(e.PreviewLayout,'$.width') AutoWidth,json_extract(e.PreviewLayout,'$.height') AutoHeight,
+				json_extract(e.PreviewLayout,'$.effectiveBits') AutoBits,
 				CASE WHEN @runId=0 THEN rec.Suggestion END Suggestion,
-				CASE WHEN @runId=0 THEN rec.LayoutSource ELSE coalesce(json_extract(i.Meta,'$.layoutSource'),'历史方案') END LayoutSource,
-				CASE WHEN @runId=0 THEN rec.SceneSource ELSE coalesce(json_extract(i.Meta,'$.sceneSource'),'历史方案') END SceneSource,
-				CASE WHEN @runId=0 THEN rec.DetectedFormat WHEN a.Type='RAW' THEN json_extract(p.Json,'$.input.format') ELSE a.Type END DetectedFormat,
+				CASE WHEN @runId=0 THEN coalesce(rec.LayoutSource,iif(e.PreviewLayout IS NULL,NULL,'自动预览')) ELSE coalesce(json_extract(i.Meta,'$.layoutSource'),'历史方案') END LayoutSource,
+				CASE WHEN @runId=0 THEN coalesce(rec.SceneSource,iif(e.Prediction IS NULL,NULL,'画面均值')) ELSE coalesce(json_extract(i.Meta,'$.sceneSource'),'历史方案') END SceneSource,
+				CASE WHEN @runId=0 THEN coalesce(rec.DetectedFormat,json_extract(e.PreviewLayout,'$.format')) WHEN a.Type='RAW' THEN json_extract(p.Json,'$.input.format') ELSE a.Type END DetectedFormat,
 				CASE WHEN @runId=0 THEN rec.AutoPlan END AutoPlan, CASE WHEN @runId=0 THEN rec.RuleName ELSE json_extract(i.Meta,'$.rule') END RuleName,
 				CAST(json_extract(coalesce(i.Meta,a.Meta),'$.hbin') AS INTEGER) HBin,
 				CAST(json_extract(coalesce(i.Meta,a.Meta),'$.sbin') AS INTEGER) SBin,
@@ -64,8 +67,8 @@ public sealed partial class Catalog
 				json_extract(coalesce(i.Meta,a.Meta),'$.site') Site, json_extract(coalesce(i.Meta,a.Meta),'$.sample_id') SampleId,
 				CAST(json_extract(coalesce(i.Meta,a.Meta),'$.die_x') AS INTEGER) DieX, CAST(json_extract(coalesce(i.Meta,a.Meta),'$.die_y') AS INTEGER) DieY,
 				@runId RunId, p.Json Plan, p.MeasureKey, i.Expected, coalesce(i.Status,
-					CASE WHEN @runId<>0 THEN '单边缺失' WHEN a.Type='RAW' AND a.Template IS NULL THEN '模板待确认' ELSE '未运行' END) Status,
-				coalesce(i.Reason,'') Reason, {{(runId == 0 ? "rec.Frames" : "i.Frames")}} Frames, {{width}} Width, {{height}} Height,
+					CASE WHEN @runId<>0 THEN '单边缺失' WHEN a.Type='RAW' AND a.Template IS NULL THEN iif(e.PreviewLayout IS NULL,'模板待确认','自动预览') ELSE '未运行' END) Status,
+				coalesce(i.Reason,'') Reason, {{(runId == 0 ? "rec.Frames" : "i.Frames")}} Frames, {{(runId == 0 ? "rec.Width" : "i.Width")}} Width, {{(runId == 0 ? "rec.Height" : "i.Height")}} Height,
 				{{(runId == 0 ? "rec.Bits" : "i.Bits")}} Bits, i.Candidates, i.Removed, i.Bad, i.Bright, i.Dark,
 				CASE WHEN a.Type='RAW' THEN i.Bad END RawBad, CASE WHEN a.Type='RAW' THEN i.Rows END RawRows,
 				CASE WHEN a.Type='RAW' THEN i.Columns END RawColumns, CASE WHEN a.Type<>'RAW' THEN i.Bad END ImageBad,
@@ -90,6 +93,7 @@ public sealed partial class Catalog
 			LEFT JOIN RunItem b ON b.AssetId=a.Id AND b.RunId=@compare
 			JOIN SourceRevision v ON v.Id=coalesce(i.Revision,b.Revision,a.Revision)
 			LEFT JOIN Recognition rec ON rec.Revision=v.Id
+			LEFT JOIN ScanReading e ON @runId=0 AND e.Revision=a.Revision AND a.Issue='' AND (a.Template IS NULL OR a.Template=e.PreviewLayout)
 			LEFT JOIN RecipeSnapshot p ON p.Id=i.PlanId LEFT JOIN RecipeSnapshot q ON q.Id=b.PlanId
 			LEFT JOIN Review rev ON rev.Id=(SELECT Id FROM Review WHERE AssetId=a.Id ORDER BY Id DESC LIMIT 1)
 			WHERE {{member}}
@@ -227,7 +231,8 @@ public sealed partial class Catalog
 				throw new ArgumentException("未知排序列");
 			var dir = token.StartsWith('-') ? "DESC" : "ASC";
 			if (name == "Resolution")
-				ordering.Add($"Width*Height {dir} NULLS LAST, Width {dir} NULLS LAST, Height {dir} NULLS LAST");
+				ordering.Add(runId == 0 ? $"coalesce(Width,AutoWidth)*coalesce(Height,AutoHeight) {dir} NULLS LAST, coalesce(Width,AutoWidth) {dir} NULLS LAST, coalesce(Height,AutoHeight) {dir} NULLS LAST"
+					: $"Width*Height {dir} NULLS LAST, Width {dir} NULLS LAST, Height {dir} NULLS LAST");
 			else if (name == "Rg" && filter.Reference is not null)
 			{
 				args.Add("reference", filter.Reference);

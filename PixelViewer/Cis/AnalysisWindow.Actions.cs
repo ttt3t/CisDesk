@@ -40,25 +40,29 @@ sealed partial class AnalysisWindow
 			this.draft = recipe;
 			this.Message("草稿已更新，点击“开始分析”发布新版本。");
 		}
+		if (assign)
+			await this.BusyAsync(ct => { new Library(this.catalog!).Recognize(ct); return Task.CompletedTask; });
 		await this.RefreshAsync(false);
 	}
 
 	async Task ExportAsync()
 	{
-		if (this.runId == 0)
-			return;
 		var rows = await this.ScopeAsync(true);
 		var dialog = new DeskDialog("导出当前版本", 570, 365);
 		var excelMode = new CheckBox { Content = "Excel 模式 · UTF-8 BOM，保护文本字段", IsChecked = this.excel };
 		var labels = new CheckBox { Content = "输出原始文件坐标标注图，需要读取原图", IsChecked = this.overlays };
-		dialog.Body.Children.Add(Hint($"版本 #{this.runId}  ·  {rows.Count} 个文件  ·  未完成或无效 {rows.Count(r => r.State is not ("PASS" or "FAIL" or "仅统计"))} 个。\n结果将保存到项目下的 exports 独立目录。"));
+		if (this.runId != 0)
+			dialog.Body.Children.Add(Hint($"版本 #{this.runId}  ·  {rows.Count} 个文件  ·  未完成或无效 {rows.Count(r => r.State is not ("PASS" or "FAIL" or "仅统计"))} 个。\n结果将保存到项目下的 exports 独立目录。"));
 		dialog.Body.Children.Add(excelMode);
-		dialog.Body.Children.Add(labels);
+		if (this.runId != 0)
+			dialog.Body.Children.Add(labels);
+		else
+			dialog.Body.Children.Add(Hint($"导出 {rows.Count} 行 recognition.csv，包含全图均值、分界、饱和率及识别依据，不包含判退结论。"));
 		dialog.Action("导出", () => dialog.Close(true), true);
 		if (!await dialog.ShowDialog<bool>(this))
 			return;
 		this.excel = excelMode.IsChecked == true;
-		this.overlays = labels.IsChecked == true;
+		this.overlays = this.runId != 0 && labels.IsChecked == true;
 		var filter = this.ActiveFilter;
 		var id = this.runId;
 		var dir = "";
@@ -143,7 +147,7 @@ sealed partial class AnalysisWindow
 					column.IsVisible = key is "FileName" or "Resolution" or "SceneGroup" or "Extension" or "Rg" or "Status" ||
 						preset.SelectedIndex switch
 						{
-							1 => key is "Type" or "LayoutState" or "RawBad" or "RawRows" or "RawColumns" or "ImageBad" or "DetectedFormat",
+							1 => key is "ScanMean" or "ScanSaturation" or "CutDn" or "Confidence" or "Type" or "LayoutState" or "RawBad" or "RawRows" or "RawColumns" or "ImageBad" or "DetectedFormat",
 							2 => key is "RawBad" or "Isolated" or "RawRows" or "RawColumns" or "Clusters" or "MaxArea" or "Lines" or "Longest",
 							3 => key is "Bg" or "GrGb" or "Mean" or "Sdv" or "Saturation",
 							4 => key is "Compared" or "DeltaBad" or "DeltaLines" or "DeltaClusters" or "Previous" or "RawBad",
@@ -255,6 +259,16 @@ sealed partial class AnalysisWindow
 			if (judge && change)
 				throw new InvalidOperationException("草稿改变了测量条件。请使用“开始分析”，或切回原版本只改规格。");
 		}
+		var eligible = !resume && !judge ? rows.Count(r => r.MeanScene(recipe) is not null) : 0;
+		var means = new CheckBox
+		{
+			Content = $"本次按均值分场 · {eligible} 张布局匹配且未锁定的 RAW，其余沿用原设置",
+			IsChecked = eligible > 0 && recipe.Scene == "unknown" && !recipe.Limits.Enabled && !recipe.Detection.RelativeEnabled,
+		};
+		if (eligible > 0)
+			dialog.Body.Children.Add(means);
+		if (missing > 0 && !resume && !judge)
+			dialog.Body.Children.Add(Hint("自动预览未绑定正式模板，需在“分组确认”中核对布局和 CFA。仅查看亮暗场时可直接导出文件索引。"));
 		var force = new CheckBox { Content = "强制重算 · 不复用历史测量", IsChecked = false };
 		if (!judge && !resume)
 			dialog.Body.Children.Add(force);
@@ -267,6 +281,7 @@ sealed partial class AnalysisWindow
 		this.workers = int.Parse(parallel.SelectedItem!.ToString()!);
 		var workers = this.workers;
 		var recalculate = force.IsChecked == true;
+		var useMeans = means.IsChecked == true;
 		var watch = Stopwatch.StartNew();
 		var id = parent;
 		long lastUpdate = 0;
@@ -292,7 +307,7 @@ sealed partial class AnalysisWindow
 			else
 			{
 				if (!resume)
-					id = db.Begin(recipe, rows, parent);
+					id = db.Begin(recipe, rows, parent, useMeans);
 				await engine.RunAsync(id, workers, Report, token, recalculate);
 			}
 		});

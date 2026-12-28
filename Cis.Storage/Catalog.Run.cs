@@ -8,7 +8,7 @@ namespace Cis.Storage;
 
 public sealed partial class Catalog
 {
-	public long Begin(Recipe draft, IReadOnlyList<ResultRow> members, long parent)
+	public long Begin(Recipe draft, IReadOnlyList<ResultRow> members, long parent, bool useMeans = false)
 	{
 		draft.Validate();
 		if (members.Count == 0)
@@ -22,10 +22,11 @@ public sealed partial class Catalog
 			var plans = new Dictionary<(bool Raw, string? Template, string? Scene), (string Id, bool Expected)>();
 			foreach (var member in members)
 			{
-				var key = (member.Raw, member.Template, member.Scene);
+				var meanScene = useMeans ? member.MeanScene(draft) : null;
+				var key = (member.Raw, member.Template, member.Scene ?? meanScene);
 				if (!plans.TryGetValue(key, out var plan))
 				{
-					var recipe = member.Resolve(draft);
+					var recipe = member.Resolve(meanScene is null ? draft : draft with { Scene = meanScene });
 					recipe.Validate();
 					if (member.Raw && recipe.Input is not null && recipe.Scene == "unknown" && recipe.Limits.Enabled)
 						throw new InvalidDataException("未知场景仅可统计，启用 RAW 判退前请明确选择亮场或暗场");
@@ -39,7 +40,9 @@ public sealed partial class Catalog
 				db.Execute("""
 					INSERT INTO RunItem(RunId,AssetId,Revision,PlanId,Expected,Meta)
 					VALUES(@runId,@Id,@Revision,@planId,@Expected,json_set(@Meta,'$.layoutSource',@layout,'$.sceneSource',@source,'$.rule',@rule,'$.subtype',@scene))
-					""", new { runId, member.Id, member.Revision, planId = plan.Id, plan.Expected, member.Meta, layout = member.LayoutSource, source = member.SceneSource, rule = member.RuleName, scene = member.Scene }, tx);
+					""", new { runId, member.Id, member.Revision, planId = plan.Id, plan.Expected, member.Meta, layout = member.Template is null && draft.Input is not null && member.Raw ? "本次草稿" : member.LayoutSource,
+					source = meanScene is not null ? "本次采用均值" : member.Scene is null && member.Raw ? "本次草稿" : member.SceneSource,
+					rule = member.RuleName, scene = member.Scene ?? meanScene }, tx);
 			}
 		});
 		return runId;

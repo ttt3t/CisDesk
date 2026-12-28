@@ -29,9 +29,9 @@ public sealed partial class Catalog : IDisposable
 		this.writeConnection = this.Open();
 		var db = this.writeConnection;
 		var version = db.ExecuteScalar<int>("PRAGMA user_version");
-		if (version > 2)
+		if (version > 3)
 			throw new InvalidDataException("项目版本较新，请使用相应版本的分析工具");
-		if (version == 1)
+		if (version is 1 or 2)
 			this.Backup();
 		db.Execute("PRAGMA journal_mode=WAL;");
 		using var migration = db.BeginTransaction();
@@ -83,7 +83,10 @@ public sealed partial class Catalog : IDisposable
 			CREATE TABLE IF NOT EXISTS ImportRule(Id INTEGER PRIMARY KEY, Token TEXT UNIQUE, Json TEXT, Enabled INTEGER NOT NULL);
 			CREATE INDEX IF NOT EXISTS BySize ON RunItem(RunId,Width,Height);
 			CREATE INDEX IF NOT EXISTS ByRg ON RunItem(RunId,Rg);
-			PRAGMA user_version=2;
+			CREATE TABLE IF NOT EXISTS ScanReading(Revision INTEGER PRIMARY KEY REFERENCES SourceRevision,
+				Signature TEXT NOT NULL,PreviewLayout TEXT,ScanMean REAL,ScanSaturation REAL,CutDn REAL,
+				Prediction TEXT,Confidence TEXT NOT NULL,Evidence TEXT NOT NULL);
+			PRAGMA user_version=3;
 			""", transaction: migration);
 		if (version == 1)
 		{

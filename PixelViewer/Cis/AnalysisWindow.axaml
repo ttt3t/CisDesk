@@ -75,6 +75,7 @@
           <Button Classes="top" Name="Add" Click="OnAction" Content="＋ 目录"/>
           <Button Classes="top" Name="Files" Click="OnAction" Content="＋ 文件"/>
           <Button Classes="top" Name="Rescan" Click="OnAction" Content="增量扫描"/>
+          <Button Classes="top" Name="AutoDetect" Click="OnAction" Content="自动识别"/>
           <Button Classes="top" Name="Recognize" Click="OnAction" Content="分组确认"/><Button Classes="top" Name="Tools" Click="OnAction" Content="项目工具"/>
         </StackPanel>
       </Grid>
@@ -284,7 +285,7 @@
     <Grid Grid.Row="3" ColumnDefinitions="*,190,Auto" Margin="16,0" ColumnSpacing="12">
       <TextBlock Name="Status" Classes="dim" Text="原图只读  ·  离线计算" TextTrimming="CharacterEllipsis"/>
       <ProgressBar Name="Progress" Grid.Column="1" Foreground="#00857C" Height="5" VerticalAlignment="Center" Maximum="100"/>
-      <TextBlock Grid.Column="2" Name="Version" Classes="dim" Text="CIS Desk   1.1"/>
+      <TextBlock Grid.Column="2" Name="Version" Classes="dim" Text="CIS Desk   1.2"/>
     </Grid>
   </Grid>
 </Window>

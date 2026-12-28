@@ -239,7 +239,7 @@ sealed partial class AnalysisWindow
 			await Task.Delay(60, ct);
 			var history = await Task.Run(() =>
 			{
-				var plan = row.Plan is null ? row.Resolve(settings) : Recipe.Parse(row.Plan);
+				var plan = row.PreviewRecipe(settings);
 				var frames = db.Frames(row.RunId, row.Id);
 				if (mode >= 0 && frames.Count > 0)
 				{
@@ -272,7 +272,9 @@ sealed partial class AnalysisWindow
 				history.frames.Select(f => $"帧 {f.Index + 1} / {history.frames.Count}   {f.Verdict.Status}").ToArray(), index);
 			this.Get<ComboBox>("Kinds").SelectedIndex = mode >= 0 ? mode : Math.Max(0, group);
 			this.Get<ListBox>("Changes").ItemsSource = this.differences.Select(c => $"{c.Change}  {ObjectText(c.Object)}  {c.MatchingClusters}").ToArray();
-			this.Get<TextBox>("Stats").Text = Describe(history.measured, row.Reason);
+			this.Get<TextBox>("Stats").Text = row.RunId == 0 && row.Raw
+				? $"{row.LayoutSource}   {row.DetectedFormat}   {row.Size}   {row.Bits} bit\n{row.SceneGroup} · {row.SceneSource}   置信度 {row.Confidence}\n{row.Evidence}\n饱和率 {row.ScanSaturation:P3}\n全图均值取解包后原始 DN。自动识别仅供浏览与分组。"
+				: Describe(history.measured, row.Reason);
 			this.UpdateHeatmap();
 			this.FillObjects();
 			this.loading = false;
@@ -296,6 +298,17 @@ sealed partial class AnalysisWindow
 				this.suggested = loaded.Item1;
 				hint.Text = (this.suggested is null ? "无法确定 RAW 布局" : $"识别建议   {this.suggested.Summary}") + "\n请在“方案与模板”中确认格式和相位";
 				return;
+			}
+			if (row.RunId == 0 && frame.Layout is { } inputLayout)
+			{
+				var format = inputLayout.Format switch
+				{
+					"RAW8" => "Bayer_Pattern_8", "RAW16" => inputLayout.LeftAligned ? "Bayer_Pattern_16_MSB" : "Bayer_Pattern_16",
+					_ => $"Bayer_Pattern_{inputLayout.Bits}_MIPI",
+				};
+				this.suggested = new(inputLayout.Width, inputLayout.Height, inputLayout.RowStrideBytes, inputLayout.Bits, format,
+					inputLayout.BigEndian || inputLayout.Format.StartsWith("MIPI", StringComparison.Ordinal) ? ByteOrdering.BigEndian : ByteOrdering.LittleEndian,
+					Enum.TryParse<BayerPattern>(inputLayout.CfaAtFileOrigin + "_2x2", out var pattern) ? pattern : null);
 			}
 			this.loading = true;
 			this.SetChoices("Plane", frame.Gray ? [ "原图" ] : row.Raw ? [ "原图", "R", "Gr", "Gb", "B" ] : [ "原图", "R", "G", "B" ]);

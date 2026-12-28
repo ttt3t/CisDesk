@@ -12,7 +12,7 @@ static class Program
 	static async Task Main(string[] args)
 	{
 		if (args.Length < 3)
-			throw new ArgumentException("Usage: Cis.Bench [source|query|rejudge|resume] project_folder source_folder [recipe.json] [workers]");
+			throw new ArgumentException("Usage: Cis.Bench [source|query|rejudge|resume|verify|recognize] project_folder source_folder [recipe.json] [workers]");
 		var folder = Path.GetFullPath(args[1]);
 		var timer = Stopwatch.StartNew();
 		var ct = CancellationToken.None;
@@ -69,6 +69,17 @@ static class Program
 		using var db = new Catalog(folder);
 		using var engine = new BatchEngine(db);
 		var library = new Library(db);
+		if (args[0] == "recognize")
+		{
+			var n = library.Import([ args[2] ], null, ct);
+			var rows = db.Query(0, new(), 0, -1, false).Rows;
+			Console.WriteLine($"Scanned {n} files in {timer.Elapsed.TotalSeconds:F3}s");
+			foreach (var g in rows.GroupBy(r => (r.Size, r.Bits, r.SceneGroup, r.Confidence)))
+				Console.WriteLine($"{g.Key}: {g.Count()} mean {g.Min(r => r.ScanMean)}..{g.Max(r => r.ScanMean)}, split {g.First().CutDn}");
+			if (args.Contains("--export") && n > 0)
+				Console.WriteLine(Exporter.Export(db, 0, new(), rows, false, true, ct));
+			return;
+		}
 		if (args[0] == "verify")
 		{
 			var last = db.Runs().First();

@@ -32,7 +32,7 @@ sealed partial class AnalysisWindow
 	double facetHeight = 152;
 
 	static bool Category(string key) => key is "Resolution" or "SceneGroup" or "Extension" or "Status" or "Site" or "Type"
-		or "Compared" or "LayoutSource" or "SceneSource" or "LayoutState" or "RuleName" or "Previous" or "Label" or "DetectedFormat";
+		or "Compared" or "LayoutSource" or "SceneSource" or "LayoutState" or "RuleName" or "Previous" or "Label" or "DetectedFormat" or "Confidence";
 	static bool FreeText(string key) => key is "FileName" or "RelativePath" or "Note" or "Reason" or "SampleId" or "Lot" or "Wafer";
 
 	// The header owns both rows, so resize, freeze and horizontal scrolling cannot drift apart.
@@ -148,7 +148,7 @@ sealed partial class AnalysisWindow
 		{
 			try
 			{
-				var parsed = ColumnCondition.Parse(text, key is not ("Rg" or "Bg" or "GrGb" or "Mean" or "Sdv" or "Saturation"));
+				var parsed = ColumnCondition.Parse(text, key is not ("Rg" or "Bg" or "GrGb" or "Mean" or "Sdv" or "Saturation" or "ScanMean" or "CutDn" or "ScanSaturation"));
 				if (key == "Rg")
 				{
 					if (parsed.Op is "inside" or "outside")

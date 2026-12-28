@@ -15,7 +15,7 @@ public static class Exporter
 	public static string Export(Catalog catalog, long runId, Filter filter, IReadOnlyList<ResultRow> rows,
 		bool overlays, bool excel, CancellationToken ct)
 	{
-		var run = catalog.Runs().Single(r => r.Id == runId);
+		var run = runId == 0 ? new BatchRun { Title = "文件索引" } : catalog.Runs().Single(r => r.Id == runId);
 		if (rows.Count == 0 || rows.Any(r => r.RunId != runId))
 			throw new InvalidOperationException("请选择同一运行中的文件");
 		var directory = Path.Combine(catalog.Folder, "exports", $"run-{runId}-{DateTime.Now:yyyyMMdd-HHmmss-fff}");
@@ -38,6 +38,20 @@ public static class Exporter
 			var output = new StreamWriter(Path.Combine(temp, file), false, new UTF8Encoding(excel));
 			output.WriteLine(header);
 			return output;
+		}
+		if (runId == 0)
+		{
+			using (var csv = Open("recognition.csv", "asset_id,revision,root,relative_path,type,bytes,width,height,bits,format,layout_source,scene,scene_source,mean_dn,split_dn,saturation_fraction,prediction,confidence,evidence,state,preview_layout"))
+			{
+				foreach (var r in rows)
+				{
+					ct.ThrowIfCancellationRequested();
+					Row(csv, r.Id, r.Revision, r.Root, r.RelativePath, r.Type, r.Bytes, r.Width, r.Height, r.Bits, r.DetectedFormat,
+						r.LayoutSource, r.SceneGroup, r.SceneSource, r.ScanMean, r.CutDn, r.ScanSaturation, r.Prediction, r.Confidence, r.Evidence, r.State, r.PreviewLayout);
+				}
+			}
+			Directory.Move(temp, directory);
+			return directory;
 		}
 		using (var summary = Open("summary.csv", "asset_id,revision,run_id,root,relative_path,sha256,type,sample_id,lot,wafer,die_x,die_y,site,scene,width,height,bits,frames,status,reason,raw_candidates,raw_removed,raw_bad,raw_bright,raw_dark,raw_isolated,raw_rows,raw_columns,raw_lines,raw_clusters,max_area,image_points,image_horizontal,image_vertical,mean,sdv,rg,bg,gr_gb,saturation,review,reviewer,note,source_status,metadata,scene_status,extension,detected_format,ratio_rg,ratio_rg_status,ratio_rg_roi,ratio_rg_frame,source_hbin,source_sbin"))
 		using (var frames = Open("frames.csv", "asset_id,revision,frame_index,width,height,bits,orientation,space,total,masked,detectable,candidates,removed,bad,isolated,bright,dark,rows,columns,lines,clusters,max_area,mean,sdv,rg,bg,gr_gb,saturation,verdict,reason,measurement_key,summary_only"))
@@ -115,7 +129,7 @@ public static class Exporter
 		// include normalized per-file plans and the exact source identities used in this export
 		var manifest = new
 		{
-			software = "CIS Desk 1.1 / PixelViewer 5308951", decoder = "Magick.NET Q16 15.1.2",
+			software = "CIS Desk 1.2 / PixelViewer 5308951", decoder = "Magick.NET Q16 15.1.2",
 			run.Id, run.Parent, run.Created, run.Title, filter, excel, recipe = Recipe.Parse(run.Json),
 			coordinates = "File pixel origin top left. x, y, frame_index zero based. Rectangles exclude right and bottom.",
 			counts = "Bad includes clustered pixels. Lines count rows plus columns in a single frame. Null means unavailable.",

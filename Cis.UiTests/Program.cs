@@ -192,6 +192,35 @@ static class Program
 		await Task.Delay(600);
 		Check(reopened.SelectedRun == 2 && reopened.Get<DataGrid>("Grid").ItemsSource.Cast<ResultRow>().Count() == 9, "Project did not reopen.");
 		reopened.Close();
+		// No template, no scene tokens. Read the actual scan, filter it and override its boundary.
+		var folder = Directory.CreateDirectory(Path.Combine(output, "mean-" + Guid.NewGuid().ToString("N"))).FullName;
+		var samples = Directory.CreateDirectory(Path.Combine(folder,"images")).FullName;
+		foreach (var mean in new[] { 64, 512, 1022 })
+		{
+			var data = new byte[96 * 64 * 2];
+			for (var i = 0; i < data.Length / 2; ++i)
+				System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(i * 2), (ushort)(mean + (i % 2 == 0 ? -1 : 1)));
+			File.WriteAllBytes(Path.Combine(samples, $"sample_{mean}_96x64_RAW10_LE.raw"), data);
+		}
+		var automatic = new AnalysisWindow(null, settingsPath: folder, inputs: [ samples ]);
+		automatic.Show();
+		var autoGrid = automatic.Get<DataGrid>("Grid");
+		for (var i = 0; i < 100 && (autoGrid.ItemsSource?.Cast<ResultRow>().Count(r => r.ScanMean != null) != 3 || automatic.Get<FrameCanvas>("CanvasB").Data is null); ++i)
+			await Task.Delay(80);
+		await ShotAsync(automatic,"mean-index");
+		Check(autoGrid.ItemsSource!.Cast<ResultRow>().Count(r => r.SceneGroup == "Dark") == 1, "Automatic scene grouping failed.");
+		Check(automatic.Get<FrameCanvas>("CanvasB").Data?.Width == 96, "No automatic preview.");
+		automatic.Get<Button>("AutoDetect").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+		await Task.Delay(300);
+		var meanDialog = automatic.OwnedWindows.OfType<DeskDialog>().Single();
+		await ShotAsync(meanDialog,"mean-options");
+		meanDialog.GetVisualDescendants().OfType<TextBox>().Single(t => t.PlaceholderText == "自动").Text = "600";
+		meanDialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "保存并重新识别")
+			.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+		await Task.Delay(700);
+		Check(autoGrid.ItemsSource!.Cast<ResultRow>().Count(r => r.SceneGroup == "Dark") == 2, "Manual mean cutoff not applied.");
+		Check(automatic.Project!.Runs().Count == 0, "Recognition should not publish grades.");
+		automatic.Close();
 		Console.WriteLine("UI checks passed. " + project);
 	}
 }
