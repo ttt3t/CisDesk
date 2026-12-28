@@ -32,7 +32,7 @@ sealed partial class AnalysisWindow
 	{
 		if (row.Width is null || row.Issue != "" || row.Raw && row.Template is null && row.Plan is null && row.PreviewLayout is null)
 			return label;
-		var image = new Image { Width = 30, Height = 27, Margin = new(5,0,0,0), Stretch = Stretch.Uniform };
+		var image = new Image { Width = 22, Height = 18, Margin = new(5,0,0,0), Stretch = Stretch.Uniform };
 		var panel = new DockPanel();
 		DockPanel.SetDock(image, Dock.Left);
 		panel.Children.Add(image);
@@ -94,6 +94,22 @@ sealed partial class AnalysisWindow
 		return panel;
 	}
 
+	// Measure the current page in the grid font. Keep room for measurements on narrow screens.
+	void FitNameColumn()
+	{
+		if (this.grid.Bounds.Width <= 0 || this.current.Count == 0)
+			return;
+		var probe = new TextBlock { FontFamily = this.FontFamily, FontSize = 12 };
+		var width = Math.Max(150, this.filter.Widths?.GetValueOrDefault("FileName") ?? 0);
+		foreach (var row in this.current)
+		{
+			probe.Text = row.Name;
+			probe.Measure(Size.Infinity);
+			width = Math.Max(width, Math.Ceiling(probe.DesiredSize.Width) + 44);
+		}
+		this.grid.Columns[0].Width = new(Math.Min(width, Math.Max(150, Math.Floor(this.grid.Bounds.Width * .59))));
+	}
+
 	// Use strongly typed accessors. SQL sorting always applies before paging.
 	void SetupColumns()
 	{
@@ -106,7 +122,7 @@ sealed partial class AnalysisWindow
 		{
 			var column = new DataGridTemplateColumn
 			{
-				Header = this.CreateHeader(title, sort), Tag = sort, SortMemberPath = sort, Width = new DataGridLength(Math.Max(width, 92)),
+				Header = this.CreateHeader(title, sort), Tag = sort, SortMemberPath = sort, Width = new DataGridLength(width),
 				CanUserSort = false, IsVisible = show,
 				CellTemplate = new FuncDataTemplate<ResultRow>((row, _) =>
 				{
@@ -119,12 +135,12 @@ sealed partial class AnalysisWindow
 						int n => n.ToString("N0", CultureInfo.InvariantCulture),
 						_ => value.ToString(),
 					};
-					if (sort == "FileName" && text is { Length: > 23 })
-						text = text[..4] + "…" + text[^14..];
 					var jump = sort == "Rg" && value is double || mode >= 0 && value is int n1 && n1 > 0;
 					var label = new TextBlock
 					{
-						Tag = sort, Text = text, TextAlignment = value is int or double or long ? TextAlignment.Right : TextAlignment.Left, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8, 0),
+						Tag = sort, Text = text, TextAlignment = value is int or double or long || sort is "ScanSaturation" or "Saturation" ? TextAlignment.Right : TextAlignment.Left, FontSize = 12,
+						TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.None, MaxLines = 1, ClipToBounds = true,
+						Margin = new Thickness(5, 1), MinHeight = 16,
 						VerticalAlignment = VerticalAlignment.Center,
 						FontWeight = jump || sort == "Status" ? FontWeight.SemiBold : FontWeight.Normal,
 						Foreground = value is null ? muted : text is "FAIL" or "无效" or "源已变化" or "PASS → FAIL" ? error
@@ -142,6 +158,7 @@ sealed partial class AnalysisWindow
 					});
 					if (jump)
 					{
+						label.Background = Brushes.Transparent;
 						label.Cursor = new(Avalonia.Input.StandardCursorType.Hand);
 						label.TextDecorations = TextDecorations.Underline;
 						label.PointerPressed += async (_, e) =>
@@ -163,16 +180,24 @@ sealed partial class AnalysisWindow
 			};
 			this.grid.Columns.Add(column);
 		}
-		Add("文件名", "FileName", 180, r => r.Name);
-		Add("分辨率", "Resolution", 122, r => r.Size);
-		Add("场景", "SceneGroup", 110, r => r.SceneSource == "画面均值" ? $"{r.SceneGroup} · 自动" : r.SceneGroup == "待确认" && !string.IsNullOrEmpty(r.Suggestion) ? "建议 " + r.Suggestion : r.SceneGroup);
-		Add("全图均值", "ScanMean", 114, r => r.ScanMean);
-		Add("饱和率", "ScanSaturation", 94, r => r.ScanSaturation?.ToString("P2"));
-		Add("置信度", "Confidence", 92, r => r.Confidence);
-		Add("分界 DN", "CutDn", 99, r => r.CutDn);
-		Add("扩展名", "Extension", 90, r => r.Extension);
-		Add("R/G", "Rg", 96, r => r.Rg);
-		Add("结论", "Status", 95, r => r.State);
+		Add("文件名", "FileName", 150, r => r.Name);
+		this.grid.SizeChanged += (_, e) =>
+		{
+			if (e.WidthChanged)
+				this.FitNameColumn();
+		};
+		Add("分辨率", "Resolution", 88, r => r.Size);
+		Add("场景", "SceneGroup", 88, r => r.SceneSource == "画面均值" ? $"{r.SceneGroup} · 自动" : r.SceneGroup == "待确认" && !string.IsNullOrEmpty(r.Suggestion) ? "建议 " + r.Suggestion : r.SceneGroup);
+		Add("格式", "DetectedFormat", 86, r => r.DetectedFormat);
+		Add("位深", "Bits", 54, r => r.Bits);
+		Add("全图均值", "ScanMean", 81, r => r.ScanMean);
+		Add("饱和率", "ScanSaturation", 75, r => r.ScanSaturation?.ToString("P2"));
+		Add("扩展名", "Extension", 63, r => r.Extension);
+		Add("字节数", "Bytes", 87, r => r.Bytes);
+		Add("置信度", "Confidence", 65, r => r.Confidence);
+		Add("分界 DN", "CutDn", 77, r => r.CutDn);
+		Add("R/G", "Rg", 76, r => r.Rg);
+		Add("结论", "Status", 90, r => r.State);
 		Add("坏点", "RawBad", 64, r => r.RawBad, 1);
 		Add("孤立", "Isolated", 64, r => r.Raw ? r.Isolated : null, 8);
 		Add("坏行", "RawRows", 64, r => r.RawRows, 3);
@@ -184,7 +209,6 @@ sealed partial class AnalysisWindow
 		Add("Δ线", "DeltaLines", 62, r => r.DeltaLines);
 		Add("Δ簇", "DeltaClusters", 62, r => r.DeltaClusters);
 		Add("类型", "Type", 70, r => r.Type);
-		Add("位深", "Bits", 63, r => r.Bits);
 		Add("帧数", "Frames", 62, r => r.Frames);
 		Add("候选", "Candidates", 75, r => r.Raw ? r.Candidates : null, 0);
 		Add("剔线", "Removed", 68, r => r.Raw ? r.Removed : null, 7);
@@ -202,7 +226,6 @@ sealed partial class AnalysisWindow
 		Add("疑似竖纹", "Vertical", 95, r => r.Vertical, 2);
 		Add("源 HBin", "HBin", 90, r => r.HBin);
 		Add("源 SBin", "SBin", 90, r => r.SBin);
-		Add("解析格式", "DetectedFormat", 120, r => r.DetectedFormat);
 		Add("解析来源", "LayoutSource", 110, r => r.LayoutSource);
 		Add("场景来源", "SceneSource", 110, r => r.SceneSource);
 		Add("识别状态", "LayoutState", 125, r => r.LayoutState);
@@ -218,7 +241,6 @@ sealed partial class AnalysisWindow
 		Add("人工复核", "Label", 106, r => r.Label);
 		Add("失败原因", "Reason", 300, r => r.Reason);
 		Add("重复", "Duplicate", 66, r => r.Hash is null ? null : r.Duplicate ? "是" : "否");
-		Add("字节数", "Bytes", 110, r => r.Bytes);
 		Add("相对路径", "RelativePath", 350, r => r.RelativePath);
 		Add("修改时间", "Stamp", 172, r => new DateTime(r.Stamp, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), show: false);
 		this.grid.Sorting += (_, e) => e.Handled = true;
@@ -252,6 +274,21 @@ sealed partial class AnalysisWindow
 			if (this.selected is { } item && this.operation is null)
 				await this.GuardAsync(() => this.ImportAsync([ System.IO.Path.GetDirectoryName(item.PathName)! ]));
 		};
-		this.grid.ContextMenu = new ContextMenu { Items = { copy, scene, container } };
+		var actions = new ContextMenu { Items = { copy, scene, container } };
+		this.grid.ContextRequested += async (_, e) =>
+		{
+			if (e.Source is not Control hit)
+				return;
+			e.Handled = true;
+			if (hit.FindAncestorOfType<DataGridColumnHeader>(true) is { Content: Control { Tag: string key } } header)
+				await this.GuardAsync(() => this.ShowColumnFilterAsync(key, header));
+			else if (hit.FindAncestorOfType<DataGridCell>(true) is { DataContext: ResultRow row })
+			{
+				if (!this.grid.SelectedItems.Contains(row))
+					this.grid.SelectedItem = row;
+				scene.IsEnabled = row.Raw;
+				actions.Open(this.grid);
+			}
+		};
 	}
 }

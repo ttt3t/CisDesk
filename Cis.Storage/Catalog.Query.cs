@@ -54,8 +54,6 @@ public sealed partial class Catalog
 				CASE WHEN a.Type<>'RAW' THEN '其他' WHEN {{scene}}='dark' THEN 'Dark' WHEN {{scene}}='flat' THEN 'Light'
 					WHEN {{scene}}='other' THEN '其他' WHEN @runId=0 AND a.Scene IS NULL THEN coalesce(e.Prediction,'待确认') ELSE '待确认' END SceneGroup,
 				e.Signature,e.PreviewLayout,e.Prediction,e.Confidence,e.Evidence,e.ScanMean,e.ScanSaturation,e.CutDn,
-				json_extract(e.PreviewLayout,'$.width') AutoWidth,json_extract(e.PreviewLayout,'$.height') AutoHeight,
-				json_extract(e.PreviewLayout,'$.effectiveBits') AutoBits,
 				CASE WHEN @runId=0 THEN rec.Suggestion END Suggestion,
 				CASE WHEN @runId=0 THEN coalesce(rec.LayoutSource,iif(e.PreviewLayout IS NULL,NULL,'自动预览')) ELSE coalesce(json_extract(i.Meta,'$.layoutSource'),'历史方案') END LayoutSource,
 				CASE WHEN @runId=0 THEN coalesce(rec.SceneSource,iif(e.Prediction IS NULL,NULL,'画面均值')) ELSE coalesce(json_extract(i.Meta,'$.sceneSource'),'历史方案') END SceneSource,
@@ -68,8 +66,8 @@ public sealed partial class Catalog
 				CAST(json_extract(coalesce(i.Meta,a.Meta),'$.die_x') AS INTEGER) DieX, CAST(json_extract(coalesce(i.Meta,a.Meta),'$.die_y') AS INTEGER) DieY,
 				@runId RunId, p.Json Plan, p.MeasureKey, i.Expected, coalesce(i.Status,
 					CASE WHEN @runId<>0 THEN '单边缺失' WHEN a.Type='RAW' AND a.Template IS NULL THEN iif(e.PreviewLayout IS NULL,'模板待确认','自动预览') ELSE '未运行' END) Status,
-				coalesce(i.Reason,'') Reason, {{(runId == 0 ? "rec.Frames" : "i.Frames")}} Frames, {{(runId == 0 ? "rec.Width" : "i.Width")}} Width, {{(runId == 0 ? "rec.Height" : "i.Height")}} Height,
-				{{(runId == 0 ? "rec.Bits" : "i.Bits")}} Bits, i.Candidates, i.Removed, i.Bad, i.Bright, i.Dark,
+				coalesce(i.Reason,'') Reason, {{(runId == 0 ? "rec.Frames" : "i.Frames")}} Frames, {{width}} Width, {{height}} Height,
+				{{(runId == 0 ? "coalesce(rec.Bits,json_extract(e.PreviewLayout,'$.effectiveBits'))" : "i.Bits")}} Bits, i.Candidates, i.Removed, i.Bad, i.Bright, i.Dark,
 				CASE WHEN a.Type='RAW' THEN i.Bad END RawBad, CASE WHEN a.Type='RAW' THEN i.Rows END RawRows,
 				CASE WHEN a.Type='RAW' THEN i.Columns END RawColumns, CASE WHEN a.Type<>'RAW' THEN i.Bad END ImageBad,
 				CASE WHEN a.Type<>'RAW' THEN i.Rows END Horizontal, CASE WHEN a.Type<>'RAW' THEN i.Columns END Vertical,
@@ -100,7 +98,7 @@ public sealed partial class Catalog
 			""";
 
 		query = $"""
-			SELECT *, CASE WHEN Issue<>'' THEN Issue WHEN Width IS NULL THEN '布局待确认'
+			SELECT *, CASE WHEN Issue<>'' THEN Issue WHEN Width IS NULL OR (RunId=0 AND Type='RAW' AND Template IS NULL) THEN '布局待确认'
 				WHEN SceneGroup='待确认' THEN '场景待确认' ELSE '已确认' END LayoutState FROM ({query})
 			""";
 		// Compose filters used by both the grid and the export.
@@ -231,8 +229,7 @@ public sealed partial class Catalog
 				throw new ArgumentException("未知排序列");
 			var dir = token.StartsWith('-') ? "DESC" : "ASC";
 			if (name == "Resolution")
-				ordering.Add(runId == 0 ? $"coalesce(Width,AutoWidth)*coalesce(Height,AutoHeight) {dir} NULLS LAST, coalesce(Width,AutoWidth) {dir} NULLS LAST, coalesce(Height,AutoHeight) {dir} NULLS LAST"
-					: $"Width*Height {dir} NULLS LAST, Width {dir} NULLS LAST, Height {dir} NULLS LAST");
+				ordering.Add($"Width*Height {dir} NULLS LAST, Width {dir} NULLS LAST, Height {dir} NULLS LAST");
 			else if (name == "Rg" && filter.Reference is not null)
 			{
 				args.Add("reference", filter.Reference);

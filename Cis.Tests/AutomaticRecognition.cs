@@ -29,12 +29,16 @@ public sealed class AutomaticRecognition
 		Write("NotDark", 96, 128, 40);
 		Write("other", 96, 128, 350);
 		Write("Dark", 128, 96, 990);
+		File.WriteAllText(Path.Combine(input, "notes.txt"), "source metadata");
 		var baseline = Directory.GetFiles(input).ToDictionary(f => f, f => SHA256.HashData(File.ReadAllBytes(f)));
 		using (var db = new Catalog(Path.Combine(root, "db")))
 		{
 			var lib = new Library(db);
 			lib.Import([input], null, CancellationToken.None);
 			var rows = db.Query(0, new()).Rows;
+			Assert.That(lib.SkippedFiles, Is.EqualTo(1));
+			Assert.That(db.Query(0, new(Choices: new() { ["Bits"] = [ "10" ], ["Resolution"] = [ "128×96" ] })).Count, Is.EqualTo(3));
+			Assert.That(db.Query(0, new(Choices: new() { ["LayoutState"] = [ "布局待确认" ] })).Count, Is.EqualTo(5));
 			Assert.That(rows.All(r => r.Template is null && r.Scene is null && r.Status == "自动预览"), Is.True);
 			var high = rows.Single(r => r.Name.StartsWith("over"));
 			Assert.That(high.Size, Is.EqualTo("128×96"));

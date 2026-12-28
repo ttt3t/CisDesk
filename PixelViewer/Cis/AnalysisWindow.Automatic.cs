@@ -36,14 +36,14 @@ sealed partial class AnalysisWindow
 		{
 			var first = group.First();
 			var key = $"mean/{first.Width}x{first.Height}";
-			var scale = (1 << first.Bits!.Value) - 1;
+			var scale = (1 << (int)first.Bits!.Value) - 1;
 			var manual = db.Preference(key);
 			var input = new TextBox { PlaceholderText = "自动", Width = 120 };
 			if (!string.IsNullOrEmpty(manual))
 				input.Text = (double.Parse(manual, CultureInfo.InvariantCulture) * scale).ToString("G12", CultureInfo.InvariantCulture);
 			fields.Add((key, input, scale));
 			var panel = new Grid { ColumnDefinitions = new("*,145"), Margin = new(0, 6) };
-			var means = group.Select(r => r.ScanMean!.Value / ((1 << r.Bits!.Value) - 1)).ToArray();
+			var means = group.Select(r => r.ScanMean!.Value / ((1 << (int)r.Bits!.Value) - 1)).ToArray();
 			var level = first.CutDn / scale;
 			var split = level.HasValue ? $"分界 {first.CutDn:F2} DN ({level:P2})" : "单群 · ≤12% 暗 / ≥20% 亮";
 			var counts = group.GroupBy(r => r.Prediction ?? "待确认").Select(g => $"{g.Key} {g.Count()}");

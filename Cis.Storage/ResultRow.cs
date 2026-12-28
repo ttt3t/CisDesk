@@ -11,12 +11,9 @@ public sealed class ResultRow : Asset
 	public string? Plan { get; set; }
 	public string? MeasureKey { get; set; }
 	public int Expected { get; set; }
-	public long? AutoWidth { get; set; }
-	public long? AutoHeight { get; set; }
-	public long? AutoBits { get; set; }
-	public int? Width { get => field ?? (int?)this.AutoWidth; set; }
-	public int? Height { get => field ?? (int?)this.AutoHeight; set; }
-	public int? Bits { get => field ?? (int?)this.AutoBits; set; }
+	public long? Width { get; set; }
+	public long? Height { get; set; }
+	public long? Bits { get; set; }
 	public string? Signature { get; set; }
 	public string? PreviewLayout { get; set; }
 	public string? Prediction { get; set; }

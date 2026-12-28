@@ -19,8 +19,12 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 	static readonly Regex capture = new(@"(?:^|/)(?<site>\d{1,3})/(?:[^/]+/)?|(?<lot>[A-Z]{2,5}\d{4})-(?<wafer>\d+[A-Z]\d+)|(?<![a-z0-9])xPos_(?<die_x>-?\d+)_yPos_(?<die_y>-?\d+)(?![a-z0-9])|(?<![a-z0-9])hBin_?(?<hbin>\d+)(?![a-z0-9])|(?<![a-z0-9])sBin_?(?<sbin>\d+)(?![a-z0-9])",
 		RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+	/// <summary>Files enumerated but excluded from the image index in this scan.</summary>
+	public int SkippedFiles { get; private set; }
+
 	public int Import(IEnumerable<string> paths, Action<int>? progress, CancellationToken ct)
 	{
+		this.SkippedFiles = 0;
 		var inputs = paths.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 		var count = 0;
 		var folders = inputs.Where(Directory.Exists).Select(Path.TrimEndingDirectorySeparator).OrderBy(p => p.Length).ToArray();
@@ -113,7 +117,10 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 				if (!Path.HasExtension(path))
 				{
 					if (issue != "")
+					{
+						++this.SkippedFiles;
 						continue;
+					}
 					type = stream.ReadByte() == 137 ? "PNG" : "JPEG";
 					stream.Position = 0;
 				}
@@ -165,6 +172,7 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 
 	public void Rescan(Action<int>? progress, CancellationToken ct)
 	{
+		this.SkippedFiles = 0;
 		foreach (var (id, path, recursive) in catalog.Roots())
 		{
 			if (!Directory.Exists(path))
@@ -407,8 +415,11 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 			gate?.Wait(ct);
 			foreach (var path in Directory.EnumerateFiles(current, "*", options))
 			{
+				ct.ThrowIfCancellationRequested();
 				if (FrameDecoder.Supported(path))
 					yield return path;
+				else
+					++this.SkippedFiles;
 			}
 			foreach (var folder in Directory.EnumerateDirectories(current, "*", options))
 			{

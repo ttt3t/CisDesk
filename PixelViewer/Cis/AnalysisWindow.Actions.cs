@@ -20,31 +20,6 @@ namespace Carina.PixelViewer.Cis;
 
 sealed partial class AnalysisWindow
 {
-	async Task EditRecipeAsync()
-	{
-		var scope = this.Get<ComboBox>("Scope").SelectedItem!.ToString()!;
-		var editor = new RecipeEditor(this.draft, this.suggested, this.selected, scope);
-		var (recipe, assign) = await editor.ShowAsync(this);
-		if (recipe is null)
-			return;
-		if (assign)
-		{
-			var rows = await this.ScopeAsync(false);
-			var ids = rows.Where(r => r.Raw).ToArray();
-			var update = await Task.Run(() => this.catalog!.Confirm(ids, recipe.Input, null));
-			this.draft = recipe with { Input = this.draft.Input, Scene = this.draft.Scene };
-			this.Message($"已更新 {update.Applied} 张 RAW 的布局，跳过 {update.Skipped} 张，场景和规格独立设置。");
-		}
-		else
-		{
-			this.draft = recipe;
-			this.Message("草稿已更新，点击“开始分析”发布新版本。");
-		}
-		if (assign)
-			await this.BusyAsync(ct => { new Library(this.catalog!).Recognize(ct); return Task.CompletedTask; });
-		await this.RefreshAsync(false);
-	}
-
 	async Task ExportAsync()
 	{
 		var rows = await this.ScopeAsync(true);
@@ -91,7 +66,7 @@ sealed partial class AnalysisWindow
 
 	async Task FiltersAsync()
 	{
-		var dialog = new DeskDialog("筛选、排序与可见列", 762, 660);
+		var dialog = new DeskDialog("视图设置", 805, 690);
 		var views = this.catalog!.Views();
 		var names = views.Keys.ToArray();
 		var saved = Choice([ "选择保存的筛选", ..names ]);
@@ -99,6 +74,9 @@ sealed partial class AnalysisWindow
 		dialog.Body.Children.Add(Field("列视图", preset, 330));
 		var name = new TextBox { PlaceholderText = "填写名称可保存筛选" };
 		var a = this.ActiveFilter;
+		var search = new TextBox { Text = a.Text, PlaceholderText = "文件、路径、样本或备注" };
+		var group = Choice([ "全部", "RAW", "JPEG", "PNG", "FAIL", "PASS", "仅统计", "坏线或大簇", "待处理", "已标注", "翻判", "变化", "重复", "有坏线", "有簇", "待确认", "格式冲突" ]);
+		group.SelectedItem = a.Group;
 		var fields = this.grid.Columns.Where(c => c.Tag is string { Length: > 0 }).DistinctBy(c => c.Tag).ToArray();
 		var keys = fields.Select(c => (string)c.Tag!).ToArray();
 		var captions = keys.Select(key => this.captions[key]).ToArray();
@@ -114,13 +92,14 @@ sealed partial class AnalysisWindow
 		{
 			Children =
 			{
+				Field("全文搜索", search, 330), Field("快速分组", group, 330),
 				Field("已有筛选", saved, 330), Field("保存名称", name, 330),
 				Field("数值列 1", field, 190), Field("条件", op, 115), Field("值", v1, 145), Field("组合", join, 145),
 				Field("数值列 2", field2, 190), Field("条件", op2, 115), Field("值", v2, 145),
 			},
 		};
 		dialog.Body.Children.Add(selection);
-		dialog.Body.Children.Add(Hint("单击表头按整批排序，前一次排序保留为次序。双条件可设置区间，饱和占比按 0 到 1 输入。"));
+		dialog.Body.Children.Add(Hint("右键列头筛选，单击排序，Shift 追加排序。双条件可设置区间，饱和占比按 0 到 1 输入。"));
 		var columns = new WrapPanel();
 		foreach (var c in this.grid.Columns.Skip(1))
 		{
@@ -147,7 +126,7 @@ sealed partial class AnalysisWindow
 					column.IsVisible = key is "FileName" or "Resolution" or "SceneGroup" or "Extension" or "Rg" or "Status" ||
 						preset.SelectedIndex switch
 						{
-							1 => key is "ScanMean" or "ScanSaturation" or "CutDn" or "Confidence" or "Type" or "LayoutState" or "RawBad" or "RawRows" or "RawColumns" or "ImageBad" or "DetectedFormat",
+							1 => key is "Bits" or "Bytes" or "ScanMean" or "ScanSaturation" or "CutDn" or "Confidence" or "Type" or "LayoutState" or "RawBad" or "RawRows" or "RawColumns" or "ImageBad" or "DetectedFormat",
 							2 => key is "RawBad" or "Isolated" or "RawRows" or "RawColumns" or "Clusters" or "MaxArea" or "Lines" or "Longest",
 							3 => key is "Bg" or "GrGb" or "Mean" or "Sdv" or "Saturation",
 							4 => key is "Compared" or "DeltaBad" or "DeltaLines" or "DeltaClusters" or "Previous" or "RawBad",
@@ -168,16 +147,13 @@ sealed partial class AnalysisWindow
 							column.Width = new(width);
 					}
 				}
-				this.binding = true;
-				this.Get<TextBox>("Search").Text = this.filter.Text;
-				this.Get<TextBox>("Site").Text = this.filter.Site;
-				this.Get<ComboBox>("Group").SelectedItem = this.filter.Group;
-				this.binding = false;
 			}
 			else
 			{
 				this.filter = a with
 				{
+					Text = search.Text?.Trim() ?? "", Group = group.SelectedItem?.ToString() ?? "全部",
+					Visible = this.grid.Columns.Where(c => c.IsVisible).Select(c => (string)c.Tag!).ToArray(),
 					Field = keys[Math.Max(0,field.SelectedIndex)], Field2 = keys[Math.Max(0,field2.SelectedIndex)],
 					Operator = ops[op.SelectedIndex], Operator2 = ops[op2.SelectedIndex],
 					Value = double.Parse(v1.Text ?? "0", CultureInfo.InvariantCulture),
@@ -268,7 +244,7 @@ sealed partial class AnalysisWindow
 		if (eligible > 0)
 			dialog.Body.Children.Add(means);
 		if (missing > 0 && !resume && !judge)
-			dialog.Body.Children.Add(Hint("自动预览未绑定正式模板，需在“分组确认”中核对布局和 CFA。仅查看亮暗场时可直接导出文件索引。"));
+			dialog.Body.Children.Add(Hint("自动预览未绑定正式模板，需在“分组与方案”中核对布局和 CFA。仅查看亮暗场时可直接导出文件索引。"));
 		var force = new CheckBox { Content = "强制重算 · 不复用历史测量", IsChecked = false };
 		if (!judge && !resume)
 			dialog.Body.Children.Add(force);

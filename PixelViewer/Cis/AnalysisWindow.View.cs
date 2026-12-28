@@ -235,9 +235,8 @@ sealed partial class AnalysisWindow
 			this.dimensionBackup = panes.ColumnDefinitions.Select(c => c.Width.ToString()).ToArray();
 		panes.ColumnDefinitions = new(this.full ? "0,0,*" : string.Join(",", this.dimensionBackup));
 		this.Get<Grid>("ResultsPane").IsVisible = !this.full;
-		this.Get<Grid>("Shell").RowDefinitions = new(this.full ? "0,0,*,36" : "56,56,*,36");
 		this.Get<Border>("TopBar").IsVisible = this.Get<Border>("RunBar").IsVisible = !this.full;
-		panel.RowDefinitions = new(this.full ? "42,Auto,44,Auto,*,0" : "45,*,Auto,Auto,Auto,238");
+		panel.RowDefinitions = new(this.full ? "Auto,Auto,34,Auto,*,0" : "Auto,*,Auto,Auto,Auto,218");
 		panel.ColumnDefinitions = new(this.full ? "*,390" : "*,0");
 		Grid.SetRow(this.Get<WrapPanel>("ViewTools"), this.full ? 1 : 2);
 		Grid.SetColumnSpan(this.Get<WrapPanel>("ViewTools"), this.full ? 2 : 1);

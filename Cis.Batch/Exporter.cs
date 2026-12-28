@@ -129,7 +129,7 @@ public static class Exporter
 		// include normalized per-file plans and the exact source identities used in this export
 		var manifest = new
 		{
-			software = "CIS Desk 1.2 / PixelViewer 5308951", decoder = "Magick.NET Q16 15.1.2",
+			software = "CIS Desk 1.3.0 / PixelViewer 5308951", decoder = "Magick.NET Q16 15.1.2",
 			run.Id, run.Parent, run.Created, run.Title, filter, excel, recipe = Recipe.Parse(run.Json),
 			coordinates = "File pixel origin top left. x, y, frame_index zero based. Rectangles exclude right and bottom.",
 			counts = "Bad includes clustered pixels. Lines count rows plus columns in a single frame. Null means unavailable.",

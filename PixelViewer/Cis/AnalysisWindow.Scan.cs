@@ -98,7 +98,7 @@ sealed partial class AnalysisWindow
 					await this.OpenFullAsync();
 			}
 		}
-		this.Message($"扫描完成   共 {scanned:N0} 项   ·   文件索引显示均值分组。点击“自动识别”查看均值分界，正式测量前请确认布局和场景。");
+		this.Message($"扫描完成   项目 {scanned:N0} 项   ·   跳过 {library.SkippedFiles:N0} 个非图像或不支持的文件   ·   右键列头筛选，双击文件查看大图");
 	}
 
 	async Task ConfirmGroupAsync(bool sceneOnly)
@@ -110,18 +110,37 @@ sealed partial class AnalysisWindow
 		var filter = this.ActiveFilter;
 		var run = this.runId;
 		var rows = await Task.Run(() => db.Query(0, new(Group: "RAW"), 0, -1, false).Rows);
-		var ids = await Task.Run(() => db.Query(run, filter, 0, -1, false).Rows.Select(r => r.Id).ToHashSet());
+		var editor = new RecipeEditor(this.draft, this.suggested, this.selected);
+		var dialog = editor.Window;
 		var reference = rows.FirstOrDefault(r => r.Id == this.selected?.Id) ?? rows.FirstOrDefault();
 		if (reference is null)
-			throw new InvalidOperationException("项目内没有 RAW 或 BIN 文件。");
+		{
+			if (sceneOnly)
+				throw new InvalidOperationException("设置场景仅适用于 RAW 和 BIN 文件。");
+			editor.Tabs.SelectedIndex = 4;
+			if ((await editor.ShowAsync(this)).Recipe is { } settings)
+			{
+				this.draft = settings;
+				await this.RefreshAsync(false);
+				this.Message("已更新分析草稿。");
+			}
+			return;
+		}
+		var matching = rows.ToArray();
+		if (run != 0 || filter.Narrowed)
+		{
+			var ids = await Task.Run(() => db.Query(run, filter, 0, -1, false).Rows.Select(r => r.Id).ToHashSet());
+			matching = rows.Where(r => ids.Contains(r.Id)).ToArray();
+		}
 		var groups = new List<(string Name, ResultRow[] Items)>
 		{
 			("当前文件", [ reference ]),
 			("已选", rows.Where(r => selectedIds.Contains(r.Id)).ToArray()),
-			("当前筛选", rows.Where(r => ids.Contains(r.Id)).ToArray()),
+			("当前筛选", matching),
 			("同分辨率", rows.Where(r => r.Size == reference.Size).ToArray()),
-			("同字节数 · 同后缀", rows.Where(r => r.Bytes == reference.Bytes && r.Extension == reference.Extension).ToArray()),
+			($"{reference.Extension} · {reference.Bytes:N0} B", rows.Where(r => r.Bytes == reference.Bytes && r.Extension == reference.Extension).ToArray()),
 			("同目录", rows.Where(r => Path.GetDirectoryName(r.PathName) == Path.GetDirectoryName(reference.PathName)).ToArray()),
+			("整个项目", rows.ToArray()),
 		};
 		foreach (var g in rows.Where(r => r.Width.HasValue).GroupBy(r => r.Size))
 			groups.Add(($"分辨率 · {g.Key}", g.ToArray()));
@@ -129,10 +148,10 @@ sealed partial class AnalysisWindow
 			groups.Add(($"均值 · {g.Key}", g.ToArray()));
 		foreach (var g in rows.GroupBy(r => r.Suggestion))
 			groups.Add(("场景建议 · " + (string.IsNullOrEmpty(g.Key) ? "未知" : g.Key), g.ToArray()));
-		foreach (var g in rows.GroupBy(r => (r.Bytes, r.Extension)).OrderByDescending(g => g.Count()))
+		foreach (var g in rows.GroupBy(r => (r.Bytes, r.Extension)).Where(g => g.Key != (reference.Bytes, reference.Extension)).OrderByDescending(g => g.Count()))
 			groups.Add(($"{g.Key.Extension} · {g.Key.Bytes:N0} B", g.ToArray()));
-		var dialog = new DeskDialog("分组确认   ·   布局和场景分开保存", 870, 755);
-		var scope = Choice(groups.Select(g => $"{g.Name}   ({g.Items.Length})").ToArray(), sceneOnly ? 1 : reference.Width.HasValue ? 3 : 4);
+		var defaultGroup = sceneOnly || this.picked.Count > 1 ? 1 : filter.Narrowed ? 2 : 4;
+		var scope = Choice(groups.Select(g => $"{g.Name}   ({g.Items.Length})").ToArray(), defaultGroup);
 		var mode = Choice([ "只设置解析模板", "只设置场景", "保存项目规则", "停用规则", "重新识别", "撤销最近一次分组设置" ], sceneOnly ? 1 : 0);
 		var scene = Choice([ "Dark · 暗场", "Light · 亮场", "其他", "待确认", "采用各图均值" ], 4);
 		var phase = Choice([ "待确认", "RGGB", "GRBG", "GBRG", "BGGR", "UNKNOWN" ]);
@@ -146,16 +165,25 @@ sealed partial class AnalysisWindow
 		foreach (var saved in rules.Select(r => r.Plan.Input!).DistinctBy(l => l.Format + l.Width + ":" + l.Height + ":" + l.RowStrideBytes))
 			options.Add(($"已存 · {saved.Format} {saved.Width}×{saved.Height} {saved.CfaAtFileOrigin}", saved));
 		var layout = Choice([]);
-		var action = new WrapPanel { Children = { Field("操作", mode, 240), Field("目标范围", scope, 325), Field("场景", scene) } };
-		var template = new WrapPanel { Children = { Field("布局 · 自动候选仅供观察，必须确认文件原点相位", layout, 565), Field("CFA", phase) } };
+		var target = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+		scope.Width = 310;
+		target.Children.Add(new TextBlock { Text = "目标分组", VerticalAlignment = VerticalAlignment.Center });
+		target.Children.Add(scope);
+		target.Children.Add(Hint("分组确认和解析模板共用此范围，仅作用于 RAW 和 BIN。"));
+		dialog.Body.Children.Insert(1, target);
+		var sceneField = Field("场景", scene, 190);
+		var action = new WrapPanel { Children = { Field("操作", mode, 240), sceneField } };
+		var template = new WrapPanel { Children = { Field("布局 · 自动候选仅供观察，必须确认文件原点相位", layout, 460), Field("CFA", phase, 145) } };
 		var rulePanel = new WrapPanel { Children = { Field("文件名与路径关键词", token, 385), auto, Field("已保存规则", rule, 180) } };
 		var previews = new StackPanel { Spacing = 6 };
 		var note = Hint("");
-		dialog.Body.Children.Add(action);
-		dialog.Body.Children.Add(template);
-		dialog.Body.Children.Add(rulePanel);
-		dialog.Body.Children.Add(note);
-		dialog.Body.Children.Add(previews);
+		var summary = Hint("");
+		var group = new StackPanel { Margin = new(3, 5), Spacing = 3, Children = { action, template, rulePanel, summary, note, previews } };
+		var groupPage = new TabItem { Header = "文件分组", Content = new ScrollViewer { Content = group } };
+		editor.Tabs.Items.Insert(0, groupPage);
+		editor.Tabs.SelectedIndex = 0;
+		var fill = new Button { Content = "填入解析页", VerticalAlignment = VerticalAlignment.Center, Margin = new(0,8,0,0) };
+		template.Children.Add(fill);
 		var baseCount = options.Count;
 		var busy = false;
 		var images = new List<FrameCanvas>();
@@ -167,9 +195,9 @@ sealed partial class AnalysisWindow
 		void DescribeSelection()
 		{
 			var m = mode.SelectedIndex;
-			scene.IsEnabled = m == 1;
+			sceneField.IsVisible = m == 1;
 			template.IsVisible = m == 0;
-			scope.IsEnabled = m <= 1;
+			scope.IsEnabled = m <= 1 || editor.Tabs.SelectedIndex != 0;
 			rulePanel.IsVisible = m is 2 or 3;
 			token.IsEnabled = auto.IsEnabled = m == 2;
 			rule.IsEnabled = m == 3;
@@ -183,12 +211,12 @@ sealed partial class AnalysisWindow
 			}
 			var locked = chosen.Count(r => (m == 1 ? r.SceneSource : r.LayoutSource) == Catalog.Locked);
 			var conflict = chosen.Count(r => r.Issue.Length > 0 || m != 1 && plan is not null && !plan.Fits(r.Bytes));
-			dialog.Message.Text = $"目标 {chosen.Length}   手工锁定 {locked}   异常或长度不符 {conflict}   ·   批量设置跳过锁定项，旧测量与判定保留在原版本。";
+			summary.Text = $"目标 {chosen.Length}   手工锁定 {locked}   异常或长度不符 {conflict}   ·   批量设置跳过锁定项，旧测量与判定保留在原版本。";
 			note.Text = m switch
 			{
 				0 => "每行一种候选，按首、中、末抽样。点击小图选布局。相位选 UNKNOWN 可灰度浏览，不做正式分析。",
 				1 => "采用各图均值时，按每张图的预测分别保存 Dark 或 Light。手工锁定、清单、低置信和无均值项会跳过。",
-				2 => $"使用当前草稿 {this.draft.RecipeId} · {this.draft.Scene}，单独保存项目规则。命中示例  " + string.Join("、", chosen.Take(3).Select(r => r.Name)),
+				2 => "使用本窗口的解析、场景和检测参数保存项目规则。命中示例  " + string.Join("、", chosen.Take(3).Select(r => r.Name)),
 				3 => "停用后不再对新文件自动套用，历史结果保留。",
 				4 => "重新匹配当前项目的规则，不重写历史结果。",
 				_ => "恢复上一次操作前同一源修订的布局、场景和锁定设置。",
@@ -206,6 +234,7 @@ sealed partial class AnalysisWindow
 			images.Clear();
 			previews.Children.Clear();
 			busy = true;
+			fill.IsEnabled = false;
 			layout.ItemsSource = null;
 			options.RemoveRange(baseCount, options.Count - baseCount);
 			phase.SelectedIndex = 0;
@@ -238,9 +267,12 @@ sealed partial class AnalysisWindow
 				options.Add(($"{input.Width}×{input.Height} · {input.Format} · {input.Bits} bit {order}", input));
 			}
 			layout.ItemsSource = options.Select(o => o.Name).ToArray();
-			layout.SelectedIndex = options.Count > 0 ? 0 : -1;
-			if (baseCount > 0)
-				phase.SelectedItem = options[0].Layout!.CfaAtFileOrigin;
+			var preferred = options.FindIndex(o => o.Layout is { } input && set.Length > 0 && input.Fits(set[0].Bytes)
+				&& (!set[0].Width.HasValue || (input.Width, input.Height, input.Bits) == (set[0].Width, set[0].Height, set[0].Bits)));
+			layout.SelectedIndex = preferred >= 0 ? preferred : options.Count > 0 ? 0 : -1;
+			if (layout.SelectedIndex >= 0 && layout.SelectedIndex < baseCount)
+				phase.SelectedItem = options[layout.SelectedIndex].Layout!.CfaAtFileOrigin;
+			fill.IsEnabled = layout.SelectedIndex >= 0;
 			busy = false;
 			DescribeSelection();
 			foreach (var opt in options.Take(6).ToArray())
@@ -264,7 +296,7 @@ sealed partial class AnalysisWindow
 					}, ct);
 					if (ct.IsCancellationRequested || version != generation)
 						return;
-					var thumb = new FrameCanvas { Width = 230, Height = 115, HideMarks = true, IsHitTestVisible = false };
+					var thumb = new FrameCanvas { Width = 225, Height = 94, HideMarks = true, IsHitTestVisible = false };
 					var thumbnail = new global::Cis.Core.Frame((data.Width + data.step - 1) / data.step, (data.Height + data.step - 1) / data.step, 8, []);
 					thumb.Display(thumbnail, data.pixels, 1, []);
 					images.Add(thumb);
@@ -286,6 +318,11 @@ sealed partial class AnalysisWindow
 					dialog.Message.Text = ex.Message;
 			}
 		}
+		fill.Click += (_, _) =>
+		{
+			if (!busy && Current() is { } layoutToEdit)
+				editor.UseCandidate(layoutToEdit);
+		};
 		layout.SelectionChanged += (_, _) =>
 		{
 			if (busy)
@@ -313,28 +350,65 @@ sealed partial class AnalysisWindow
 			if (!sceneOnly)
 				await LoadAsync();
 		};
-		dialog.Action("确认执行", () =>
+		var bind = dialog.Action("绑定解析到本组", () => editor.WithValidDraft(r => dialog.Close((r, true))));
+		var apply = dialog.Action("应用分组", () =>
 		{
-			if (mode.SelectedIndex == 0 && (busy || Current() is null || phase.SelectedIndex <= 0))
+			if (mode.SelectedIndex <= 1 && chosen.Length == 0)
+				dialog.Message.Text = "请先选择包含 RAW 文件的分组。";
+			else if (mode.SelectedIndex == 0 && (busy || Current() is null || phase.SelectedIndex <= 0))
 				dialog.Message.Text = "请先选择布局和确认文件原点 CFA。";
 			else
-				dialog.Close(true);
+				editor.WithValidDraft(r => dialog.Close((r, true)));
 		}, true);
+		var generalActions = dialog.Actions.Children.Skip(1).Where(b => b != apply).ToArray();
+		void UpdateActions()
+		{
+			var grouping = editor.Tabs.SelectedIndex == 0;
+			foreach (var button in generalActions)
+				button.IsVisible = !grouping;
+			apply.IsVisible = grouping;
+			bind.IsVisible = !grouping;
+			bind.IsEnabled = groups[scope.SelectedIndex].Items.Length > 0;
+			dialog.Message.Text = "";
+			DescribeSelection();
+		}
+		scope.SelectionChanged += (_, _) => bind.IsEnabled = groups[scope.SelectedIndex].Items.Length > 0;
+		editor.Tabs.SelectionChanged += (_, e) =>
+		{
+			if (e.Source == editor.Tabs)
+				UpdateActions();
+		};
+		UpdateActions();
 		dialog.Closed += (_, _) =>
 		{
 			close.Cancel();
 			foreach (var image in images)
 				image.Clear();
 		};
-		if (!await dialog.ShowDialog<bool>(this))
+		var (recipe, assign) = await editor.ShowAsync(this);
+		if (recipe is null)
 			return;
-		var operation = mode.SelectedIndex;
+		if (!assign)
+		{
+			this.draft = recipe;
+			await this.RefreshAsync(false);
+			this.Message("草稿已更新，点击分析可生成新版本。");
+			return;
+		}
+		var operation = editor.Tabs.SelectedIndex == 0 ? mode.SelectedIndex : -1;
+		if (operation == -1)
+		{
+			chosen = groups[scope.SelectedIndex].Items;
+			this.draft = recipe with { Input = this.draft.Input, Scene = this.draft.Scene };
+		}
+		else
+			this.draft = recipe;
 		if (operation <= 1)
 		{
-			var input = operation == 0 ? Current() : null;
-			var name = operation == 0 ? null : new[] { "dark", "flat", "other", "unknown", "mean" }[scene.SelectedIndex];
+			var input = operation == -1 ? recipe.Input : operation == 0 ? Current() : null;
+			var name = operation <= 0 ? null : new[] { "dark", "flat", "other", "unknown", "mean" }[scene.SelectedIndex];
 			var update = await Task.Run(() => db.Confirm(chosen, input, name));
-			if (operation == 0)
+			if (operation <= 0)
 				await this.BusyAsync(ct => { library.Recognize(ct); return Task.CompletedTask; });
 			this.Message($"已应用 {update.Applied} 个文件，跳过 {update.Skipped} 个。");
 		}

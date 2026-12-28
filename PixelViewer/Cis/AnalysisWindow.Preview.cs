@@ -296,7 +296,7 @@ sealed partial class AnalysisWindow
 			if (loaded.Item2 is not { } frame)
 			{
 				this.suggested = loaded.Item1;
-				hint.Text = (this.suggested is null ? "无法确定 RAW 布局" : $"识别建议   {this.suggested.Summary}") + "\n请在“方案与模板”中确认格式和相位";
+				hint.Text = (this.suggested is null ? "无法确定 RAW 布局" : $"识别建议   {this.suggested.Summary}") + "\n请在“分组与方案”中确认格式和相位";
 				return;
 			}
 			if (row.RunId == 0 && frame.Layout is { } inputLayout)

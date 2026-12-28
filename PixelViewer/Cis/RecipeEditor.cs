@@ -25,10 +25,10 @@ namespace Carina.PixelViewer.Cis;
 /// </summary>
 sealed class RecipeEditor
 {
-	readonly DeskDialog dialog = new("方案与模板   ·   草稿", 858, 735);
+	readonly DeskDialog dialog = new("分组与方案", 866, 748);
 	readonly List<Action<JsonObject>> bindings = [];
-	readonly List<Action<JsonObject>> setters = [];
-	readonly TabControl tabs = new() { Height = 421 };
+	readonly List<(string Key, Action<JsonObject> Set)> setters = [];
+	internal readonly TabControl Tabs = new() { Height = 447 };
 	readonly TextBox json = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 314, FontSize = 12, FontFamily = new("Consolas") };
 	readonly ComboBox format = Choice([ "未配置 RAW", "RAW8", "MIPI_RAW10", "MIPI_RAW12", "RAW16" ]);
 	readonly ComboBox phase = Choice([ "待确认", "RGGB", "GRBG", "GBRG", "BGGR" ]);
@@ -43,7 +43,7 @@ sealed class RecipeEditor
 	CancellationTokenSource? pending;
 	bool loading;
 
-	internal RecipeEditor(Recipe draft, RawImageDetection.Candidate? suggestion, ResultRow? row, string scope)
+	internal RecipeEditor(Recipe draft, RawImageDetection.Candidate? suggestion, ResultRow? row)
 	{
 		this.item = row;
 		this.format.SelectionChanged += (_, _) =>
@@ -60,7 +60,6 @@ sealed class RecipeEditor
 		};
 		foreach (var selector in new[] { this.scene, this.phase, this.bits, this.order, this.alignment })
 			selector.SelectionChanged += (_, _) => this.Changed();
-		this.dialog.Body.Children.Add(Hint("保存草稿不会覆盖历史结果。按范围绑定后，文件模板和场景优先于通用草稿。留空的规格只统计。"));
 		var general = new WrapPanel();
 		this.Input(general, "方案名称", "recipeId", "text", 228);
 		this.Input(general, "创建人", "author", "text", 150);
@@ -103,7 +102,7 @@ sealed class RecipeEditor
 			this.inputs["input.activeRectXYWH"].Text = "";
 			this.dialog.Message.Text = "请核对原点 CFA、黑白电平、帧布局和场景。自动建议不代表机台参数。";
 		};
-		this.Page("解析", raw, suggest);
+		this.Page("RAW 解析", raw, suggest, Hint("已绑定的模板优先于草稿。选择“未配置 RAW”再绑定可解除该组模板。"));
 
 		var detection = new WrapPanel();
 		this.Input(detection, "亮差 ≥ DN", "detection.brightDn");
@@ -171,7 +170,7 @@ sealed class RecipeEditor
 		sync.Click += (_, _) => this.WithValidDraft(r => this.json.Text = r.Serialize(true));
 		parse.Click += (_, _) => this.LoadJson(this.json.Text ?? "");
 		this.Page("JSON", this.json, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { sync, parse } });
-		this.dialog.Body.Children.Add(this.tabs);
+		this.dialog.Body.Children.Add(this.Tabs);
 		this.dialog.Body.Children.Add(this.live);
 		var import = this.dialog.Action("导入 JSON", () => { });
 		import.Click += async (_, _) =>
@@ -189,13 +188,32 @@ sealed class RecipeEditor
 				this.WithValidDraft(r => File.WriteAllText(path, r.Serialize(true)));
 		};
 		this.dialog.Action("本图试算", () => this.WithValidDraft(r => _ = this.TrialAsync(r)));
-		this.dialog.Action("绑定到" + scope, () => this.WithValidDraft(r => this.dialog.Close((r, true))));
 		this.dialog.Action("保存草稿", () => this.WithValidDraft(r => this.dialog.Close((r, false))), true);
 		this.dialog.Closing += (_, _) => this.pending?.Cancel();
 		this.Load(draft);
 	}
 
-	internal Window Window => this.dialog;
+	internal DeskDialog Window => this.dialog;
+
+	// Keep edited limits, detection settings and notes when adopting a candidate from the group.
+	internal void UseCandidate(Layout layout)
+	{
+		this.loading = true;
+		this.model["input"] = JsonSerializer.SerializeToNode(layout, Recipe.Json);
+		this.format.SelectedItem = layout.Format;
+		this.bits.SelectedItem = layout.Bits.ToString();
+		this.order.SelectedIndex = layout.BigEndian ? 1 : 0;
+		this.alignment.SelectedIndex = layout.LeftAligned ? 1 : 0;
+		this.phase.SelectedItem = layout.CfaAtFileOrigin is "UNKNOWN" or "" ? "待确认" : layout.CfaAtFileOrigin;
+		foreach (var (key, set) in this.setters)
+		{
+			if (key.StartsWith("input.", StringComparison.Ordinal))
+				set(this.model);
+		}
+		this.loading = false;
+		this.Tabs.SelectedIndex = 1;
+		this.dialog.Message.Text = "已填入分组候选，请核对原点 CFA、黑白电平和帧布局。";
+	}
 
 	internal Task<(Recipe? Recipe, bool Assign)> ShowAsync(Window owner) => this.dialog.ShowDialog<(Recipe?, bool)>(owner);
 
@@ -210,11 +228,11 @@ sealed class RecipeEditor
 
 	void Input(Panel parent, string label, string key, string kind = "number", double width = 177)
 	{
-		var box = new TextBox { PlaceholderText = kind == "array" ? "逗号分隔" : "留空不启用", MinHeight = 30 };
+		var box = new TextBox { PlaceholderText = kind == "array" ? "逗号分隔" : "留空不启用", MinHeight = 25 };
 		this.inputs.Add(key, box);
 		box.TextChanged += (_, _) => this.Changed();
 		var parts = key.Split('.');
-		this.setters.Add(root =>
+		this.setters.Add((key, root =>
 		{
 			var node = parts.Aggregate((JsonNode?)root, (n, p) => n?[p]);
 			box.Text = node is null ? "" : kind switch
@@ -223,7 +241,7 @@ sealed class RecipeEditor
 				"percent" => (node.GetValue<decimal>() * 100).ToString("0.######", CultureInfo.InvariantCulture),
 				_ => node.ToString(),
 			};
-		});
+		}));
 		this.bindings.Add(root =>
 		{
 			var node = parts[..^1].Aggregate((JsonNode)root, (n, p) => n[p]!);
@@ -255,7 +273,7 @@ sealed class RecipeEditor
 		this.scene.SelectedIndex = recipe.Scene switch { "flat" => 1, "dark" => 2, _ => 0 };
 		this.order.SelectedIndex = layout.BigEndian ? 1 : 0;
 		this.alignment.SelectedIndex = layout.LeftAligned ? 1 : 0;
-		foreach (var set in this.setters)
+		foreach (var (_, set) in this.setters)
 			set(this.model);
 		this.json.Text = recipe.Serialize(true);
 		this.loading = false;
@@ -279,7 +297,7 @@ sealed class RecipeEditor
 		var panel = new StackPanel { Margin = new(2, 5), Spacing = 5 };
 		foreach (var field in fields)
 			panel.Children.Add(field);
-		this.tabs.Items.Add(new TabItem { Header = title, FontSize = 14, Content = new ScrollViewer { Content = panel } });
+		this.Tabs.Items.Add(new TabItem { Header = title, FontSize = 12, Content = new ScrollViewer { Content = panel } });
 	}
 
 	void Toggle(Panel parent, string label, string key)
@@ -287,7 +305,7 @@ sealed class RecipeEditor
 		var box = new CheckBox { Content = label, Width = 176, Margin = new(0, 9, 10, 4) };
 		box.IsCheckedChanged += (_, _) => this.Changed();
 		var parts = key.Split('.');
-		this.setters.Add(root => box.IsChecked = parts.Aggregate((JsonNode)root, (n, p) => n[p]!).GetValue<bool>());
+		this.setters.Add((key, root => box.IsChecked = parts.Aggregate((JsonNode)root, (n, p) => n[p]!).GetValue<bool>()));
 		this.bindings.Add(root => parts[..^1].Aggregate((JsonNode)root, (n, p) => n[p]!)[parts[^1]] = box.IsChecked == true);
 		parent.Children.Add(box);
 	}
@@ -317,7 +335,7 @@ sealed class RecipeEditor
 		}
 	}
 
-	void WithValidDraft(Action<Recipe> use)
+	internal void WithValidDraft(Action<Recipe> use)
 	{
 		try
 		{
