@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Cis.Core/Cis.Core.csproj" />
+    <PackageReference Include="Magick.NET-Q16-AnyCPU" Version="15.1.2" />
+  </ItemGroup>
+</Project>

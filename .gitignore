@@ -1,0 +1,25 @@
+.claude/launch.json
+.claude/settings.local.json
+.idea
+.vs
+AGENTS.local.md
+CLAUDE.local.md
+.DS_Store
+__pycache__
+*.pyc
+obj
+bin
+BundleArtifacts
+AppPackages
+global.json
+PixelViewer.sln.DotSettings.user
+/PixelViewer/PixelViewer.csproj.user
+/Windows10Installer/Windows10Installer.wapproj.user
+/Windows10Installer/Package.StoreAssociation.xml
+/PixelViewer/Properties/PublishProfiles/*.user
+/Packages
+/PixelViewer/Properties/launchSettings.json
+
+# Local development helpers and test data (not part of the project)
+/test_data
+/run-pixelviewer.cmd

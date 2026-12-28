@@ -1,0 +1,472 @@
+<Styles xmlns="https://github.com/avaloniaui"
+		xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+		xmlns:appControls="using:Carina.PixelViewer.Controls"
+		xmlns:sys="using:System">
+
+	<!-- Resources -->
+	<Styles.Resources>
+
+		<!-- Accent -->
+		<Color x:Key="Color/Accent">#50b29b</Color>
+
+		<!-- BitmapHistogramsView -->
+		<LinearGradientBrush x:Key="Brush/BitmapHistogramsView.BlueHistogram.Background" EndPoint="100%,100%" StartPoint="0%,100%">
+			<LinearGradientBrush.GradientStops>
+				<GradientStop Color="{DynamicResource Color/BitmapHistogramsView.BlueHistogram.Background.Start}" Offset="0"/>
+				<GradientStop Color="{DynamicResource Color/BitmapHistogramsView.BlueHistogram.Background.End}" Offset="1"/>
+			</LinearGradientBrush.GradientStops>
+		</LinearGradientBrush>
+		<SolidColorBrush x:Key="Brush/BitmapHistogramsView.BlueHistogram.Border" Color="{DynamicResource Color/BitmapHistogramsView.BlueHistogram.Border}"/>
+		<LinearGradientBrush x:Key="Brush/BitmapHistogramsView.GreenHistogram.Background" EndPoint="100%,100%" StartPoint="0%,100%">
+			<LinearGradientBrush.GradientStops>
+				<GradientStop Color="{DynamicResource Color/BitmapHistogramsView.GreenHistogram.Background.Start}" Offset="0"/>
+				<GradientStop Color="{DynamicResource Color/BitmapHistogramsView.GreenHistogram.Background.End}" Offset="1"/>
+			</LinearGradientBrush.GradientStops>
+		</LinearGradientBrush>
+		<SolidColorBrush x:Key="Brush/BitmapHistogramsView.GreenHistogram.Border" Color="{DynamicResource Color/BitmapHistogramsView.GreenHistogram.Border}"/>
+		<LinearGradientBrush x:Key="Brush/BitmapHistogramsView.LuminanceHistogram.Background" EndPoint="100%,100%" StartPoint="0%,100%">
+			<LinearGradientBrush.GradientStops>
+				<GradientStop Color="{DynamicResource Color/BitmapHistogramsView.LuminanceHistogram.Background.Start}" Offset="0"/>
+				<GradientStop Color="{DynamicResource Color/BitmapHistogramsView.LuminanceHistogram.Background.End}" Offset="1"/>
+			</LinearGradientBrush.GradientStops>
+		</LinearGradientBrush>
+		<SolidColorBrush x:Key="Brush/BitmapHistogramsView.LuminanceHistogram.Border" Color="{DynamicResource Color/BitmapHistogramsView.LuminanceHistogram.Border}"/>
+		<SolidColorBrush x:Key="Brush/BitmapHistogramsView.MeanOfBlue" Color="{DynamicResource Color/BitmapHistogramsView.MeanOfBlue}"/>
+		<SolidColorBrush x:Key="Brush/BitmapHistogramsView.MeanOfGreen" Color="{DynamicResource Color/BitmapHistogramsView.MeanOfGreen}"/>
+		<SolidColorBrush x:Key="Brush/BitmapHistogramsView.MeanOfLuminance" Color="{DynamicResource Color/BitmapHistogramsView.MeanOfLuminance}"/>
+		<SolidColorBrush x:Key="Brush/BitmapHistogramsView.MeanOfRed" Color="{DynamicResource Color/BitmapHistogramsView.MeanOfRed}"/>
+		<SolidColorBrush x:Key="Brush/BitmapHistogramsView.MinMax.Background" Color="{DynamicResource Color/BitmapHistogramsView.MinMax.Background}"/>
+		<LinearGradientBrush x:Key="Brush/BitmapHistogramsView.RedHistogram.Background" EndPoint="100%,100%" StartPoint="0%,100%">
+			<LinearGradientBrush.GradientStops>
+				<GradientStop Color="{DynamicResource Color/BitmapHistogramsView.RedHistogram.Background.Start}" Offset="0"/>
+				<GradientStop Color="{DynamicResource Color/BitmapHistogramsView.RedHistogram.Background.End}" Offset="1"/>
+			</LinearGradientBrush.GradientStops>
+		</LinearGradientBrush>
+		<SolidColorBrush x:Key="Brush/BitmapHistogramsView.RedHistogram.Border" Color="{DynamicResource Color/BitmapHistogramsView.RedHistogram.Border}"/>
+		<Thickness x:Key="Thickness/BitmapHistogramsView.Border">1</Thickness>
+		<Thickness x:Key="Thickness/BitmapHistogramsView.Padding">5,0,5,0</Thickness>
+
+		<!-- ColorSpaceInfoDialog -->
+		<sys:Double x:Key="Double/ColorSpaceInfoDialog.MinHeight">500</sys:Double>
+		<sys:Double x:Key="Double/ColorSpaceInfoDialog.MinWidth">750</sys:Double>
+		<sys:Double x:Key="Double/ColorSpaceInfoDialog.Width">900</sys:Double>
+		<Thickness x:Key="Thickness/ColorSpaceInfoDialog.RightContentPanel.Padding">12,20,30,20</Thickness>
+		
+		<!-- Cursor -->
+		<sys:Double x:Key="Double/Cursor.MaxSide">16</sys:Double>
+
+		<!-- FrameNumberSelectionDialog -->
+		<sys:Double x:Key="Double/FrameNumberSelectionDialog.Width">300</sys:Double>
+		<Thickness x:Key="Thickness/FrameNumberSelectionDialog.FrameCount.Margin">10,0,0,0</Thickness>
+
+		<!-- ImageRenderingProfileSelectionDialog -->
+		<sys:Double x:Key="Double/ImageRenderingProfileSelectionDialog.Width">400</sys:Double>
+
+		<!-- JpegImageEncodingOptionsDialog -->
+		<sys:Double x:Key="Double/JpegImageEncodingOptionsDialog.Width">300</sys:Double>
+
+		<!-- ListAction -->
+		<sys:Double x:Key="Double/ListAction.MinWidth">80</sys:Double>
+		<Thickness x:Key="Thickness/ListAction.Padding">10,5,10,5</Thickness>
+		<Thickness x:Key="Thickness/ListAction.Margin">5,5,0,0</Thickness>
+
+		<!-- MainWindow -->
+		<sys:Double x:Key="Double/MainWindow.MinHeight">100</sys:Double>
+		<sys:Double x:Key="Double/MainWindow.MinWidth">400</sys:Double>
+		<sys:Double x:Key="Double/MainWindow.TabItem.ToolTip.Icon.Size">12</sys:Double>
+		<Thickness x:Key="Thickness/MainWindow.TabItem.ToolTip.Icon.Margin">0,0,3,0</Thickness>
+		<Thickness x:Key="Thickness/MainWindow.TabItem.ToolTip.Padding">5</Thickness>
+
+		<!-- MultiFileOpeningDialog -->
+		<SolidColorBrush x:Key="Brush/MultiFileOpeningDialog.ModeButton.Background.Checked" Color="{DynamicResource Color/Accent}" Opacity="0.15"/>
+		<SolidColorBrush x:Key="Brush/MultiFileOpeningDialog.ModeButton.Background.Checked.PointerOver" Color="{DynamicResource Color/Accent}" Opacity="0.25"/>
+		<SolidColorBrush x:Key="Brush/MultiFileOpeningDialog.ModeButton.Background.Checked.Pressed" Color="{DynamicResource Color/Accent}" Opacity="0.35"/>
+		<SolidColorBrush x:Key="Brush/MultiFileOpeningDialog.ModeButton.Border.Checked" Color="{DynamicResource Color/Accent}"/>
+		<sys:Double x:Key="Double/MultiFileOpeningDialog.SubChoice.Height">24</sys:Double>
+		<sys:Double x:Key="Double/MultiFileOpeningDialog.Width">500</sys:Double>
+		<Thickness x:Key="Thickness/MultiFileOpeningDialog.ModeButton.BorderThickness">1</Thickness>
+		<Thickness x:Key="Thickness/MultiFileOpeningDialog.ModeButton.BorderThickness.Checked">2</Thickness>
+		<Thickness x:Key="Thickness/MultiFileOpeningDialog.ModeButton.Padding">12,8,12,8</Thickness>
+		<Thickness x:Key="Thickness/MultiFileOpeningDialog.SubChoices.Margin">12,4,0,0</Thickness>
+
+		<!-- SessionControl -->
+		<SolidColorBrush x:Key="Brush/SessionControl.ColorSpaceLabel.Background.Custom" Color="{DynamicResource Color/SessionControl.ColorSpaceLabel.Background.Custom}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ColorSpaceLabel.Background.EmbeddedInFile" Color="{DynamicResource Color/SessionControl.ColorSpaceLabel.Background.EmbeddedInFile}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ColorSpaceLabel.Background.SystemDefined" Color="{DynamicResource Color/SessionControl.ColorSpaceLabel.Background.SystemDefined}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ColorSpaceLabel.Border.Custom" Color="{DynamicResource Color/SessionControl.ColorSpaceLabel.Border.Custom}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ColorSpaceLabel.Border.EmbeddedInFile" Color="{DynamicResource Color/SessionControl.ColorSpaceLabel.Border.EmbeddedInFile}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ColorSpaceLabel.Border.SystemDefined" Color="{DynamicResource Color/SessionControl.ColorSpaceLabel.Border.SystemDefined}"/>
+		<LinearGradientBrush x:Key="Brush/SessionControl.FilterParamsSlider.Track.Blue" EndPoint="100%,50%" StartPoint="0%,50%">
+			<LinearGradientBrush.GradientStops>
+				<GradientStop Color="#7f7f7f" Offset="0"/>
+				<GradientStop Color="{DynamicResource Color/BitmapHistogramsView.BlueHistogram.Background.End}" Offset="1"/>
+			</LinearGradientBrush.GradientStops>
+		</LinearGradientBrush>
+		<LinearGradientBrush x:Key="Brush/SessionControl.FilterParamsSlider.Track.Brightness" EndPoint="100%,50%" StartPoint="0%,50%">
+			<LinearGradientBrush.GradientStops>
+				<GradientStop Color="#404040" Offset="0"/>
+				<GradientStop Color="{DynamicResource Color/SessionControl.FilterParamsSlider.Track.Brightness.End}" Offset="1"/>
+			</LinearGradientBrush.GradientStops>
+		</LinearGradientBrush>
+		<LinearGradientBrush x:Key="Brush/SessionControl.FilterParamsSlider.Track.Green" EndPoint="100%,50%" StartPoint="0%,50%">
+			<LinearGradientBrush.GradientStops>
+				<GradientStop Color="#7f7f7f" Offset="0"/>
+				<GradientStop Color="{DynamicResource Color/BitmapHistogramsView.GreenHistogram.Background.End}" Offset="1"/>
+			</LinearGradientBrush.GradientStops>
+		</LinearGradientBrush>
+		<LinearGradientBrush x:Key="Brush/SessionControl.FilterParamsSlider.Track.Red" EndPoint="100%,50%" StartPoint="0%,50%">
+			<LinearGradientBrush.GradientStops>
+				<GradientStop Color="#7f7f7f" Offset="0"/>
+				<GradientStop Color="{DynamicResource Color/BitmapHistogramsView.RedHistogram.Background.End}" Offset="1"/>
+			</LinearGradientBrush.GradientStops>
+		</LinearGradientBrush>
+		<LinearGradientBrush x:Key="Brush/SessionControl.FilterParamsSlider.Track.Saturation" EndPoint="100%,50%" StartPoint="0%,50%">
+			<LinearGradientBrush.GradientStops>
+				<GradientStop Color="#8c8c8c" Offset="0"/>
+				<GradientStop Color="#9d8c7b" Offset="0.25"/>
+				<GradientStop Color="#53ac53" Offset="0.5"/>
+				<GradientStop Color="#2680d9" Offset="0.75"/>
+				<GradientStop Color="#bf00ff" Offset="1"/>
+			</LinearGradientBrush.GradientStops>
+		</LinearGradientBrush>
+		<LinearGradientBrush x:Key="Brush/SessionControl.FilterParamsSlider.Track.Tint" EndPoint="100%,50%" StartPoint="0%,50%">
+			<LinearGradientBrush.GradientStops>
+				<GradientStop Color="#40a040" Offset="0"/>
+				<GradientStop Color="#8c8c8c" Offset="0.5"/>
+				<GradientStop Color="#c040c0" Offset="1"/>
+			</LinearGradientBrush.GradientStops>
+		</LinearGradientBrush>
+		<LinearGradientBrush x:Key="Brush/SessionControl.FilterParamsSlider.Track.Warmth" EndPoint="100%,50%" StartPoint="0%,50%">
+			<LinearGradientBrush.GradientStops>
+				<GradientStop Color="#4080d9" Offset="0"/>
+				<GradientStop Color="#8c8c8c" Offset="0.5"/>
+				<GradientStop Color="#e0a040" Offset="1"/>
+			</LinearGradientBrush.GradientStops>
+		</LinearGradientBrush>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Background" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Background}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Background.ARGB" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Background.ARGB}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Background.Bayer" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Background.Bayer}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Background.Compressed" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Background.Compressed}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Background.Luminance" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Background.Luminance}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Background.RGB" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Background.RGB}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Background.Unclassified" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Background.Unclassified}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Background.UserDefined" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Background.UserDefined}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Background.YUV" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Background.YUV}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Border" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Border}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Border.ARGB" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Border.ARGB}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Border.Bayer" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Border.Bayer}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Border.Compressed" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Border.Compressed}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Border.Luminance" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Border.Luminance}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Border.RGB" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Border.RGB}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Border.Unclassified" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Border.Unclassified}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Border.UserDefined" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Border.UserDefined}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Border.YUV" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Border.YUV}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageFormatCategoryLabel.Foreground" Color="{DynamicResource Color/SessionControl.ImageFormatCategoryLabel.Foreground}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageViewer.Placeholder.Mask" Color="{DynamicResource Color/SessionControl.ImageViewer.Placeholder.Mask}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ImageViewer.Placeholder.Mask.WithThumbnail" Color="{DynamicResource Color/SessionControl.ImageViewer.Placeholder.Mask.WithThumbnail}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.ProfileTypeLabel.Background.FileFormat" Color="{DynamicResource Color/SessionControl.ProfileTypeLabel.Background.FileFormat}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.StatusBar.Background.Error" Color="{DynamicResource Color/SessionControl.StatusBar.Background.Error}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.StatusBar.Background.Inactive" Color="{DynamicResource Color/SessionControl.StatusBar.Background.Inactive}"/>
+		<SolidColorBrush x:Key="Brush/SessionControl.SyncView.BlinkComparisonSource.Border" Color="{DynamicResource Color/Accent}"/>
+		<Color x:Key="Color/SessionControl.StatusBar.Background.Error">#ff3232</Color>
+		<CornerRadius x:Key="CornerRadius/SessionControl.ImageFormatCategoryLabel">6</CornerRadius>
+		<sys:Double x:Key="Double/SessionControl.FilterParamsSlider.SmallChangeButton.Width">20</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.FramePlaybackOptionsPopup.Width">400</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.Hint.Opacity">0.75</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.Histogram.Height">100</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.Histogram.RangeBar.Height">5</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.ImageFormatCategoryLabel.FontSize">10</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.ImageFormatCategoryLabel.Opacity.Disabled">0.5</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.ImageProgressBar.Height">2</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.ImageRenderingProfile.Icon.Size">16</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.ImageViewer.Hint.FontSize">20</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.ImageViewer.MinHeight">100</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.ImageViewer.MinSizeToHidePanels">70</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.PixelInformation.ScaleX">0.8</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.RenderingImageIndicator.FontSize">50</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.SidePanel.Separator.Height.Small">6</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.SidePanel.SeparatorSize">15</sys:Double>
+		<sys:Double x:Key="Double/SessionControl.StatusBar.FileActions.MaxWidth">500</sys:Double>
+		<Thickness x:Key="ExpanderContentPadding">5</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.BottomPanel.Splitter.Margin">0,-4,0,0</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.FilterParamsPopup.Padding">10</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.FilterParamsSlider.SmallChangeButton.Margin.Decrease">0,0,5,0</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.FilterParamsSlider.SmallChangeButton.Margin.Increase">5,0,0,0</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.FilterParamsSlider.SmallChangeButton.Padding">3</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.Histogram.RangeBar.Margin">6,3,6,0</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.HistogramsPanel.Padding">18,10,18,10</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.ImageFormatCategoryLabel.Border">1</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.ImageFormatCategoryLabel.Margin">8,0,0,0</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.ImageFormatCategoryLabel.Padding">4,1,4,1</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.ImageRenderingProfile.Icon.Margin">0,0,10,0</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.ImageViewer.Hint.Icon.Margin">8,0,8,0</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.ImageViewer.Hint.Margin">40</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.ImageViewer.Padding">20</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.ActionsPanel.Border">0,1,0,0</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.ActionsPanel.Padding">11,4,16,4</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.Button.Margin">-1,0,-1,1</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.Expander.Header.Border">0,0,0,1</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.Expander.Header.Margin.Expanded">0,0,0,10</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.Expander.Header.Padding">0,6,0,6</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.Expander.Padding">0,0,0,8</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.Expander.Summary.Margin">8,0,0,0</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.InlineButton.Margin">5,0,0,0</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.InlineButton.Padding">8</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.Item.Margin">0,0,0,5</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.Padding">13,0,18,10</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.ProfilePanel.Border">0,0,0,1</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.ProfilePanel.Padding">13,10,18,10</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.SwitchItem.Padding">0,4,0,4</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SidePanel.Unit.Margin">0,0,8,0</Thickness>
+		<Thickness x:Key="Thickness/SessionControl.SyncView.BlinkComparisonSource.Border">3</Thickness>
+		
+	</Styles.Resources>
+
+	<!-- Theme resources -->
+	<Styles>
+		<Styles.Resources>
+			<ResourceDictionary>
+				<ResourceDictionary.ThemeDictionaries>
+					<ResourceInclude x:Key="Dark" Source="/Styles/Dark.axaml"/>
+					<ResourceInclude x:Key="Light" Source="/Styles/Light.axaml"/>
+				</ResourceDictionary.ThemeDictionaries>
+			</ResourceDictionary>
+		</Styles.Resources>
+	</Styles>
+
+	<!-- BitmapHistogramsView -->
+	<Style Selector="appControls|BitmapHistogramsView">
+		<Setter Property="Background" Value="{DynamicResource TextControlBackground}"/>
+		<Setter Property="BlueHistogramBrush" Value="{StaticResource Brush/BitmapHistogramsView.BlueHistogram.Background}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource TextControlBorderBrush}"/>
+		<Setter Property="BorderThickness" Value="{DynamicResource Thickness/BitmapHistogramsView.Border}"/>
+		<Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}"/>
+		<Setter Property="GreenHistogramBrush" Value="{StaticResource Brush/BitmapHistogramsView.GreenHistogram.Background}"/>
+		<Setter Property="LuminanceHistogramBrush" Value="{StaticResource Brush/BitmapHistogramsView.LuminanceHistogram.Background}"/>
+		<Setter Property="Padding" Value="{DynamicResource Thickness/BitmapHistogramsView.Padding}"/>
+		<Setter Property="RedHistogramBrush" Value="{StaticResource Brush/BitmapHistogramsView.RedHistogram.Background}"/>
+	</Style>
+
+	<!-- CieChromaticityDiagram -->
+	<Style Selector="appControls|CieChromaticityDiagram">
+		<Setter Property="AxisBrush" Value="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+		<Setter Property="DiagramBorderBrush" Value="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+		<Setter Property="GridBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
+	</Style>
+
+	<!-- ListAction -->
+	<Style Selector="Button.ListAction">
+		<Setter Property="HorizontalAlignment" Value="Right"/>
+		<Setter Property="HorizontalContentAlignment" Value="Center"/>
+		<Setter Property="Margin" Value="{DynamicResource Thickness/ListAction.Margin}"/>
+		<Setter Property="MinWidth" Value="{DynamicResource Double/ListAction.MinWidth}"/>
+		<Setter Property="Padding" Value="{DynamicResource Thickness/ListAction.Padding}"/>
+		<Setter Property="VerticalContentAlignment" Value="Center"/>
+	</Style>
+
+	<!-- MultiFileOpeningDialog -->
+	<Style Selector="RadioButton.MultiFileOpeningDialog_ModeButton">
+		<Setter Property="Background" Value="{x:Static Brushes.Transparent}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
+		<Setter Property="BorderThickness" Value="{StaticResource Thickness/MultiFileOpeningDialog.ModeButton.BorderThickness}"/>
+		<Setter Property="CornerRadius" Value="{DynamicResource CornerRadius/Button}"/>
+		<Setter Property="HorizontalAlignment" Value="Stretch"/>
+		<Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+		<Setter Property="Padding" Value="{StaticResource Thickness/MultiFileOpeningDialog.ModeButton.Padding}"/>
+	</Style>
+	<Style Selector="RadioButton.MultiFileOpeningDialog_ModeButton:checked /template/ ContentPresenter#PART_ContentPresenter">
+		<Setter Property="Background" Value="{DynamicResource Brush/MultiFileOpeningDialog.ModeButton.Background.Checked}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource Brush/MultiFileOpeningDialog.ModeButton.Border.Checked}"/>
+		<Setter Property="Foreground" Value="{DynamicResource ToggleButtonForeground}"/>
+	</Style>
+	<Style Selector="RadioButton.MultiFileOpeningDialog_ModeButton:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+		<Setter Property="Background" Value="{DynamicResource Brush/MultiFileOpeningDialog.ModeButton.Background.Checked.PointerOver}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource Brush/MultiFileOpeningDialog.ModeButton.Border.Checked}"/>
+		<Setter Property="Foreground" Value="{DynamicResource ToggleButtonForeground}"/>
+	</Style>
+	<Style Selector="RadioButton.MultiFileOpeningDialog_ModeButton:checked:pressed /template/ ContentPresenter#PART_ContentPresenter">
+		<Setter Property="Background" Value="{DynamicResource Brush/MultiFileOpeningDialog.ModeButton.Background.Checked.Pressed}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource Brush/MultiFileOpeningDialog.ModeButton.Border.Checked}"/>
+		<Setter Property="Foreground" Value="{DynamicResource ToggleButtonForeground}"/>
+	</Style>
+	<Style Selector="RadioButton.MultiFileOpeningDialog_ModeButton:checked TextBlock.MultiFileOpeningDialog_ModeButton_Label">
+		<Setter Property="FontWeight" Value="Bold"/>
+	</Style>
+	<Style Selector="RadioButton.MultiFileOpeningDialog_ModeButton:disabled /template/ ContentPresenter#PART_ContentPresenter">
+		<Setter Property="Background" Value="{x:Static Brushes.Transparent}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
+	</Style>
+	<Style Selector="StackPanel.MultiFileOpeningDialog_SubChoices">
+		<Setter Property="Margin" Value="{StaticResource Thickness/MultiFileOpeningDialog.SubChoices.Margin}"/>
+	</Style>
+
+	<!-- NormalizedTransferFunctionsDiagram -->
+	<Style Selector="appControls|NormalizedTransferFunctionsDiagram">
+		<Setter Property="AxisBrush" Value="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+		<Setter Property="GridBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
+	</Style>
+
+	<!-- SessionControl -->
+	<Style Selector="Border.SessionControl_FilterParamsPopup">
+		<Setter Property="Background" Value="{DynamicResource ComboBoxDropDownBackground}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource ComboBoxDropDownBorderBrush}"/>
+		<Setter Property="BorderThickness" Value="{DynamicResource ComboBoxDropdownBorderThickness}"/>
+		<Setter Property="CornerRadius" Value="{DynamicResource OverlayCornerRadius}"/>
+	</Style>
+	<Style Selector="Border.SessionControl_SidePanel_ActionsPanel">
+		<Setter Property="BorderBrush" Value="{DynamicResource Brush/WorkingArea.Panel.Border}"/>
+		<Setter Property="BorderThickness" Value="{StaticResource Thickness/SessionControl.SidePanel.ActionsPanel.Border}"/>
+		<Setter Property="Padding" Value="{StaticResource Thickness/SessionControl.SidePanel.ActionsPanel.Padding}"/>
+	</Style>
+	<Style Selector="Border.SessionControl_SidePanel_ProfilePanel">
+		<Setter Property="BorderBrush" Value="{DynamicResource Brush/WorkingArea.Panel.Border}"/>
+		<Setter Property="BorderThickness" Value="{StaticResource Thickness/SessionControl.SidePanel.ProfilePanel.Border}"/>
+		<Setter Property="Padding" Value="{StaticResource Thickness/SessionControl.SidePanel.ProfilePanel.Padding}"/>
+	</Style>
+	<Style Selector="Border.StatusBar.SessionControl_StatusBar_Error">
+		<Setter Property="Background" Value="{DynamicResource Brush/SessionControl.StatusBar.Background.Error}"/>
+	</Style>
+	<Style Selector="Border.StatusBar.SessionControl_StatusBar_Inactive">
+		<Setter Property="Background" Value="{DynamicResource Brush/SessionControl.StatusBar.Background.Inactive}"/>
+	</Style>
+	<Style Selector="Border.StatusBar.SessionControl_StatusBar_None">
+		<Setter Property="Background" Value="{x:Null}"/>
+	</Style>
+	<Style Selector="Button.SessionControl_SidePanel_Button">
+		<Setter Property="HorizontalAlignment" Value="Stretch"/>
+		<Setter Property="HorizontalContentAlignment" Value="Center"/>
+		<Setter Property="Margin" Value="{DynamicResource Thickness/SessionControl.SidePanel.Button.Margin}"/>
+	</Style>
+	<Style Selector="Button.SessionControl_SidePanel_InlineButton">
+		<Setter Property="Height" Value="{DynamicResource ComboBoxMinHeight}"/>
+		<Setter Property="Margin" Value="{StaticResource Thickness/SessionControl.SidePanel.InlineButton.Margin}"/>
+		<Setter Property="Padding" Value="{StaticResource Thickness/SessionControl.SidePanel.InlineButton.Padding}"/>
+		<Setter Property="Width" Value="{DynamicResource ComboBoxMinHeight}"/>
+	</Style>
+	<Style Selector="Expander.SessionControl_SidePanel_Expander">
+		<Setter Property="Background" Value="{x:Static Brushes.Transparent}"/>
+		<Setter Property="BorderThickness" Value="0"/>
+		<Setter Property="ClipToBounds" Value="False"/>
+		<Setter Property="CornerRadius" Value="0"/>
+		<Setter Property="HorizontalAlignment" Value="Stretch"/>
+		<Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+		<Setter Property="Padding" Value="{StaticResource Thickness/SessionControl.SidePanel.Expander.Padding}"/>
+	</Style>
+	<Style Selector="Expander.SessionControl_SidePanel_Expander /template/ Border#ExpanderContent">
+		<Setter Property="ClipToBounds" Value="False"/>
+		<Setter Property="CornerRadius" Value="0"/>
+	</Style>
+	<Style Selector="Expander.SessionControl_SidePanel_Expander /template/ ToggleButton#ExpanderHeader">
+		<Setter Property="CornerRadius" Value="0"/>
+		<Setter Property="Cursor" Value="Hand"/>
+		<Setter Property="FontWeight" Value="Bold"/>
+		<Setter Property="Margin" Value="0"/>
+		<Setter Property="Padding" Value="{StaticResource Thickness/SessionControl.SidePanel.Expander.Header.Padding}"/>
+	</Style>
+	<Style Selector="Expander.SessionControl_SidePanel_Expander:expanded /template/ ToggleButton#ExpanderHeader">
+		<Setter Property="Margin" Value="{StaticResource Thickness/SessionControl.SidePanel.Expander.Header.Margin.Expanded}"/>
+	</Style>
+	<Style Selector="Expander.SessionControl_SidePanel_Expander /template/ ToggleButton#ExpanderHeader /template/ Border#ToggleButtonBackground, Expander.SessionControl_SidePanel_Expander /template/ ToggleButton#ExpanderHeader:disabled /template/ Border#ToggleButtonBackground, Expander.SessionControl_SidePanel_Expander /template/ ToggleButton#ExpanderHeader:pointerover /template/ Border#ToggleButtonBackground, Expander.SessionControl_SidePanel_Expander /template/ ToggleButton#ExpanderHeader:pressed /template/ Border#ToggleButtonBackground">
+		<Setter Property="Background" Value="{x:Static Brushes.Transparent}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource Brush/WorkingArea.Panel.Border}"/>
+		<Setter Property="BorderThickness" Value="{StaticResource Thickness/SessionControl.SidePanel.Expander.Header.Border}"/>
+	</Style>
+	<Style Selector="Grid.SessionControl_SidePanel_SwitchItem">
+		<Setter Property="Margin" Value="{StaticResource Thickness/SessionControl.SidePanel.SwitchItem.Padding}"/>
+	</Style>
+	<Style Selector="Image.SessionControl_ImageViewer_Hint_Icon">
+		<Setter Property="Height" Value="{DynamicResource Double/SessionControl.ImageViewer.Hint.FontSize}"/>
+		<Setter Property="IsHitTestVisible" Value="False"/>
+		<Setter Property="Margin" Value="{DynamicResource Thickness/SessionControl.ImageViewer.Hint.Icon.Margin}"/>
+		<Setter Property="Stretch" Value="Uniform"/>
+		<Setter Property="StretchDirection" Value="Both"/>
+		<Setter Property="VerticalAlignment" Value="Center"/>
+		<Setter Property="Width" Value="{DynamicResource Double/SessionControl.ImageViewer.Hint.FontSize}"/>
+	</Style>
+	<Style Selector="Popup.SessionControl_FilterParamsPopup">
+		<Setter Property="IsLightDismissEnabled" Value="True"/>
+		<Setter Property="PlacementAnchor" Value="Bottom"/>
+		<Setter Property="PlacementGravity" Value="Bottom"/>
+		<Setter Property="Placement" Value="AnchorAndGravity"/>
+	</Style>
+	<Style Selector="RepeatButton.SessionControl_FilterParamsSlider_SmallChangeButton_Decrease">
+		<Setter Property="Background" Value="{DynamicResource ButtonBackgroundTransparent}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrushTransparent}"/>
+		<Setter Property="Focusable" Value="False"/>
+		<Setter Property="Height" Value="{StaticResource Double/SessionControl.FilterParamsSlider.SmallChangeButton.Width}"/>
+		<Setter Property="Margin" Value="{StaticResource Thickness/SessionControl.FilterParamsSlider.SmallChangeButton.Margin.Decrease}"/>
+		<Setter Property="Padding" Value="{StaticResource Thickness/SessionControl.FilterParamsSlider.SmallChangeButton.Padding}"/>
+		<Setter Property="ToolTip.Tip" Value="{DynamicResource String/SessionControl.FilterParamsSlider.SmallChange.Decrease}"/>
+		<Setter Property="VerticalAlignment" Value="Center"/>
+		<Setter Property="Width" Value="{StaticResource Double/SessionControl.FilterParamsSlider.SmallChangeButton.Width}"/>
+	</Style>
+	<Style Selector="RepeatButton.SessionControl_FilterParamsSlider_SmallChangeButton_Decrease:disabled /template/ ContentPresenter#PART_ContentPresenter">
+		<Setter Property="Background" Value="{DynamicResource ButtonBackgroundTransparent}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrushTransparent}"/>
+	</Style>
+	<Style Selector="RepeatButton.SessionControl_FilterParamsSlider_SmallChangeButton_Increase">
+		<Setter Property="Background" Value="{DynamicResource ButtonBackgroundTransparent}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrushTransparent}"/>
+		<Setter Property="Focusable" Value="False"/>
+		<Setter Property="Height" Value="{StaticResource Double/SessionControl.FilterParamsSlider.SmallChangeButton.Width}"/>
+		<Setter Property="Margin" Value="{StaticResource Thickness/SessionControl.FilterParamsSlider.SmallChangeButton.Margin.Increase}"/>
+		<Setter Property="Padding" Value="{StaticResource Thickness/SessionControl.FilterParamsSlider.SmallChangeButton.Padding}"/>
+		<Setter Property="ToolTip.Tip" Value="{DynamicResource String/SessionControl.FilterParamsSlider.SmallChange.Increase}"/>
+		<Setter Property="VerticalAlignment" Value="Center"/>
+		<Setter Property="Width" Value="{StaticResource Double/SessionControl.FilterParamsSlider.SmallChangeButton.Width}"/>
+	</Style>
+	<Style Selector="RepeatButton.SessionControl_FilterParamsSlider_SmallChangeButton_Increase:disabled /template/ ContentPresenter#PART_ContentPresenter">
+		<Setter Property="Background" Value="{DynamicResource ButtonBackgroundTransparent}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrushTransparent}"/>
+	</Style>
+	<Style Selector="Slider.SessionControl_FilterParamsSlider">
+		<Setter Property="IsSnapToTickEnabled" Value="True"/>
+		<Setter Property="TickPlacement" Value="None"/>
+		<Setter Property="VerticalAlignment" Value="Center"/>
+	</Style>
+	<Style Selector="StackPanel.SessionControl_FilterParamsPopup">
+		<Setter Property="Margin" Value="{DynamicResource Thickness/SessionControl.FilterParamsPopup.Padding}"/>
+	</Style>
+	<Style Selector="TextBlock.SessionControl_ImageViewer_Hint_TextBlock">
+		<Setter Property="FontSize" Value="{DynamicResource Double/SessionControl.ImageViewer.Hint.FontSize}"/>
+		<Setter Property="VerticalAlignment" Value="Center"/>
+	</Style>
+	<Style Selector="TextBlock.SessionControl_SidePanel_Expander_Summary">
+		<Setter Property="FontWeight" Value="Normal"/>
+		<Setter Property="Foreground" Value="{DynamicResource Brush/TextBlock.Foreground.Description}"/>
+		<Setter Property="HorizontalAlignment" Value="Right"/>
+		<Setter Property="Margin" Value="{StaticResource Thickness/SessionControl.SidePanel.Expander.Summary.Margin}"/>
+		<Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+		<Setter Property="VerticalAlignment" Value="Center"/>
+	</Style>
+	<Style Selector="TextBlock.SessionControl_SidePanel_Unit">
+		<Setter Property="Foreground" Value="{DynamicResource Brush/TextBlock.Foreground.Description}"/>
+		<Setter Property="IsHitTestVisible" Value="False"/>
+		<Setter Property="Margin" Value="{StaticResource Thickness/SessionControl.SidePanel.Unit.Margin}"/>
+		<Setter Property="VerticalAlignment" Value="Center"/>
+	</Style>
+	<Style Selector="ToggleButton.SessionControl_SidePanel_ToggleButton">
+		<Setter Property="HorizontalAlignment" Value="Stretch"/>
+		<Setter Property="HorizontalContentAlignment" Value="Center"/>
+		<Setter Property="Margin" Value="{DynamicResource Thickness/SessionControl.SidePanel.Button.Margin}"/>
+	</Style>
+	<Style Selector="ToggleButton.SessionControl_SyncViewButton.SyncViewEnabled /template/ ContentPresenter#PART_ContentPresenter">
+		<Setter Property="Background" Value="{DynamicResource ToggleButtonBackgroundChecked}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource ToggleButtonBorderBrushChecked}"/>
+	</Style>
+	<Style Selector="ToggleButton.SessionControl_SyncViewButton.SyncViewEnabled:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+		<Setter Property="Background" Value="{DynamicResource ToggleButtonBackgroundCheckedPointerOver}"/>
+	</Style>
+	<Style Selector="ToggleButton.SessionControl_SyncViewButton.SyncViewEnabled:pressed /template/ ContentPresenter#PART_ContentPresenter">
+		<Setter Property="Background" Value="{DynamicResource ToggleButtonBackgroundCheckedPressed}"/>
+	</Style>
+	<Style Selector=":is(Window)[IsActive=False] ToggleButton.SessionControl_SyncViewButton.SyncViewEnabled /template/ ContentPresenter#PART_ContentPresenter">
+		<Setter Property="Background" Value="{DynamicResource Brush/ToggleButton.Background.Checked.WindowInactive}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource Brush/ToggleButton.Border.Checked.WindowInactive}"/>
+	</Style>
+	<Style Selector=":is(Window)[IsActive=False] ToggleButton.SessionControl_SyncViewButton.SyncViewEnabled:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+		<Setter Property="Background" Value="{DynamicResource Brush/ToggleButton.Background.Checked.PointerOver.WindowInactive}"/>
+		<Setter Property="BorderBrush" Value="{DynamicResource Brush/ToggleButton.Border.Checked.PointerOver.WindowInactive}"/>
+	</Style>
+	
+</Styles>

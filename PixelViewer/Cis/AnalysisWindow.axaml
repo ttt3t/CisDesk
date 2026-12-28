@@ -1,0 +1,254 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:cis="using:Carina.PixelViewer.Cis"
+        x:Class="Carina.PixelViewer.Cis.AnalysisWindow"
+        Title="CIS Desk  ·  离线分析" Width="1460" Height="900" MinWidth="1120" MinHeight="720"
+        Background="#EDF1F6" RequestedThemeVariant="Light" FontSize="13"
+        FontFamily="Microsoft YaHei UI, Segoe UI, sans-serif" WindowStartupLocation="CenterScreen">
+  <Window.Styles>
+    <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"/>
+    <Style Selector="Button">
+      <Setter Property="Padding" Value="12,6"/>
+      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="MinHeight" Value="32"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.accent">
+      <Setter Property="Background" Value="#006D68"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Button.top">
+      <Setter Property="Background" Value="#22354C"/>
+      <Setter Property="BorderBrush" Value="#41536A"/>
+      <Setter Property="Foreground" Value="#F4F8FF"/>
+    </Style>
+    <Style Selector="TextBlock.dim">
+      <Setter Property="Foreground" Value="#53667D"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="MinHeight" Value="32"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="DataGridColumnHeader">
+      <Setter Property="Background" Value="#F1F5F9"/>
+      <Setter Property="Foreground" Value="#405671"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Border.card">
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="BorderBrush" Value="#D6DFE8"/>
+      <Setter Property="CornerRadius" Value="7"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="ClipToBounds" Value="True"/>
+    </Style>
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Padding" Value="7,5"/>
+      <Setter Property="MinHeight" Value="33"/>
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="MinHeight" Value="32"/>
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="56,56,*,36">
+    <Border Background="#14263C" Padding="17,0">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Border Background="#2AD3AE" Width="28" Height="28" CornerRadius="6" Padding="5">
+            <Grid RowDefinitions="*,*" ColumnDefinitions="*,*" RowSpacing="2" ColumnSpacing="2">
+              <Border Background="#153047"/><Border Grid.Column="1" Background="White"/>
+              <Border Grid.Row="1" Background="White"/><Border Grid.Row="1" Grid.Column="1" Background="#153047"/>
+            </Grid>
+          </Border>
+          <TextBlock Text="CIS Desk" Foreground="White" FontSize="19" FontWeight="Bold" VerticalAlignment="Center"/>
+          <TextBlock Text="离线分析" Foreground="#A9BED3" VerticalAlignment="Center"/>
+        </StackPanel>
+        <TextBlock Name="ProjectPath" Grid.Column="1" Foreground="#C4D5E6" VerticalAlignment="Center" Margin="22,0" TextTrimming="CharacterEllipsis" Text="未打开项目"/>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+          <Button Classes="top" Name="New" Click="OnAction" Content="新建项目"/>
+          <Button Classes="top" Name="Open" Click="OnAction" Content="打开项目"/>
+          <Button Classes="top" Name="Add" Click="OnAction" Content="＋ 目录"/>
+          <Button Classes="top" Name="Files" Click="OnAction" Content="＋ 文件"/>
+          <Button Classes="top" Name="Rescan" Click="OnAction" Content="增量扫描"/>
+          <Button Classes="top" Name="Tools" Click="OnAction" Content="项目工具"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <Border Grid.Row="1" Background="White" Padding="14,0" BorderBrush="#D8E1EA" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+          <TextBlock Classes="dim" Text="结果 B"/>
+          <ComboBox Name="Runs" Width="183" ToolTip.Tip="切换历史版本或返回文件索引"/>
+          <TextBlock Classes="dim" Text="对照 A" Margin="5,0,0,0"/>
+          <ComboBox Name="Compare" Width="158"/>
+          <Button Name="Settings" Click="OnAction" Content="方案与模板"/>
+          <ComboBox Name="Scope" Width="122"/>
+          <Button Name="Analyze" Classes="accent" Click="OnAction" Content="开始分析"/>
+          <Button Name="Judge" Click="OnAction" Content="仅重判" ToolTip.Tip="使用所选历史版本的测量值，不读取原图"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button Name="Pause" Click="OnAction" Content="暂停" IsEnabled="False"/>
+          <Button Name="Cancel" Click="OnAction" Content="停止" IsEnabled="False"/>
+          <Button Name="Resume" Click="OnAction" Content="恢复"/>
+          <Button Name="Export" Click="OnAction" Content="导出结果"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="2" Margin="12,10,12,0">
+      <Grid Name="Panes" ColumnDefinitions="*,9,405">
+        <Border Classes="card">
+          <Grid RowDefinitions="Auto,Auto,Auto,*,42">
+            <Grid ColumnDefinitions="*,Auto" Margin="13,10,10,8">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <TextBlock Text="文件结果" VerticalAlignment="Center" FontWeight="Bold" FontSize="16" Foreground="#182D47"/>
+                <TextBlock Name="Count" Classes="dim"/>
+                <TextBlock Name="DraftName" Foreground="#006D68" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
+                <Button Name="Views" Click="OnAction" Content="筛选与列"/>
+                <Button Name="Layout" Click="OnAction" Content="图像优先"/>
+              </StackPanel>
+            </Grid>
+            <Grid Grid.Row="1" ColumnDefinitions="*,130,105,78" Margin="12,0,12,8" ColumnSpacing="6">
+              <TextBox Name="Search" PlaceholderText="搜索文件、路径、样本或备注，按 Enter" VerticalContentAlignment="Center"/>
+              <ComboBox Name="Group" Grid.Column="1" HorizontalAlignment="Stretch"/>
+              <TextBox Name="Site" Grid.Column="2" PlaceholderText="Site"/>
+              <Button Name="Refresh" Grid.Column="3" Click="OnAction" Content="刷新"/>
+            </Grid>
+            <Border Grid.Row="2" Background="#F4F9FA" Padding="13,7" Name="SummaryBar">
+              <TextBlock Name="Rates" TextWrapping="Wrap" Foreground="#285A68" FontSize="12" Text="按文件统计，未运行或未确认的指标显示为 —"/>
+            </Border>
+            <DataGrid Name="Grid" Grid.Row="3" AutoGenerateColumns="False" IsReadOnly="True"
+                      CanUserReorderColumns="True" CanUserResizeColumns="True" CanUserSortColumns="True"
+                      GridLinesVisibility="Horizontal" BorderThickness="0" RowHeight="36" ColumnHeaderHeight="36"
+                      SelectionMode="Extended" FrozenColumnCount="1" HeadersVisibility="Column"
+                      HorizontalGridLinesBrush="#E8EEF4" Background="White"/>
+            <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="10,0">
+              <TextBlock Name="Selection" Classes="dim" Text="双击打开大图，点击异常数字定位。" TextTrimming="CharacterEllipsis"/>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                <Button Name="First" Click="OnAction" Content="首页"/>
+                <Button Name="Prev" Click="OnAction" Content="上一页"/>
+                <TextBlock Name="Page" Classes="dim" Text="1 / 1"/>
+                <Button Name="Next" Click="OnAction" Content="下一页"/>
+              </StackPanel>
+            </Grid>
+          </Grid>
+        </Border>
+        <GridSplitter Grid.Column="1" Background="Transparent" ResizeDirection="Columns"/>
+        <Border Classes="card" Grid.Column="2">
+          <Grid RowDefinitions="45,*,Auto,Auto,Auto,238">
+            <Grid ColumnDefinitions="*,Auto" Margin="11,0,8,0">
+              <TextBlock Name="FileName" VerticalAlignment="Center" Foreground="#192D49" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="图像复核"/>
+              <Button Name="Full" Grid.Column="1" Click="OnAction" Content="打开大图"/>
+            </Grid>
+            <Border Grid.Row="1" Background="#101D2D" ClipToBounds="True">
+              <Grid>
+                <Grid Name="CanvasGroup" ColumnDefinitions="0,*">
+                  <cis:FrameCanvas Name="CanvasA" ClipToBounds="True"/>
+                  <cis:FrameCanvas Name="CanvasB" Grid.Column="1" ClipToBounds="True"/>
+                </Grid>
+                <TextBlock Name="Placeholder" Foreground="#C3D3E5" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="18" TextWrapping="Wrap" Text="选择文件查看预览"/>
+                <Border IsHitTestVisible="False" Background="#B3101D2D" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="7" Padding="6,3">
+                  <TextBlock Name="ImageInfo" Foreground="#E3EDF9" Text="文件坐标 · 0 基" FontSize="12"/>
+                </Border>
+              </Grid>
+            </Border>
+            <WrapPanel Grid.Row="2" Margin="8,7,5,2">
+              <ComboBox Name="Plane" Width="82" Margin="0,0,4,0"/>
+              <Button Name="Gain" Click="OnAction" Content="1×" ToolTip.Tip="仅调整显示亮度" Margin="0,0,4,0"/>
+              <Button Name="Fit" Click="OnAction" Content="适配" Margin="0,0,6,0"/>
+              <CheckBox Name="Marks" IsChecked="True" Content="标注" MinWidth="60"/>
+              <CheckBox Name="Dual" Content="A/B" MinWidth="52"/>
+            </WrapPanel>
+            <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" Margin="9,2,9,4" ColumnSpacing="5">
+              <ComboBox Name="Frames" HorizontalAlignment="Stretch"/>
+              <Button Name="PrevDefect" Grid.Column="1" Click="OnAction" Content="上一处"/>
+              <Button Name="NextDefect" Grid.Column="2" Click="OnAction" Content="下一处"/>
+            </Grid>
+            <TextBlock Grid.Row="4" Name="PixelInfo" Margin="11,4" TextWrapping="Wrap" MaxHeight="58" FontSize="12" Foreground="#225261" Text="滚轮缩放，拖动平移，点击查看原始码值。"/>
+            <TabControl Name="Details" Grid.Row="5" Padding="7,2" Margin="4,0">
+              <TabItem Header="像素">
+                <TextBox Name="Matrix" FontFamily="Consolas" FontSize="11" IsReadOnly="True" AcceptsReturn="True" BorderThickness="0" Background="#F2F6FA" Padding="3"/>
+              </TabItem>
+              <TabItem Header="缺陷">
+                <Grid RowDefinitions="Auto,*">
+                  <ComboBox Name="Kinds" HorizontalAlignment="Stretch" Margin="0,2"/>
+                  <ListBox Name="Defects" Grid.Row="1" FontSize="12" Padding="0"/>
+                </Grid>
+              </TabItem>
+              <TabItem Header="统计">
+                <TextBox Name="Stats" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" BorderThickness="0" FontSize="12"/>
+              </TabItem>
+              <TabItem Header="差异">
+                <ListBox Name="Changes" FontSize="12"/>
+              </TabItem>
+              <TabItem Header="复核">
+                <StackPanel Spacing="5">
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                    <ComboBox Name="ReviewLabel" HorizontalAlignment="Stretch"/>
+                    <TextBox Name="Reviewer" Grid.Column="1" PlaceholderText="复核人"/>
+                  </Grid>
+                  <TextBox Name="ReviewNote" Height="58" TextWrapping="Wrap" AcceptsReturn="True" PlaceholderText="原因与备注，例如纹理干扰、疑似脏污"/>
+                  <Button Name="SaveReview" Click="OnAction" Content="保存当前帧和位置" HorizontalAlignment="Stretch" Classes="accent"/>
+                  <TextBlock Name="ReviewHistory" Classes="dim" TextWrapping="Wrap" FontSize="11" MaxHeight="34"/>
+                </StackPanel>
+              </TabItem>
+              <TabItem Header="曲线">
+                <Grid RowDefinitions="34,*,32" RowSpacing="4">
+                  <ComboBox Name="PlotKind" HorizontalAlignment="Stretch"/>
+                  <cis:SignalPlot Grid.Row="1" Name="ProfilePlot"/>
+                  <TextBlock Name="ProfileRange" Grid.Row="2" Classes="dim" FontSize="11" TextWrapping="Wrap"/>
+                </Grid>
+              </TabItem>
+              <TabItem Header="分区">
+                <Grid RowDefinitions="34,*,25" RowSpacing="4">
+                  <ComboBox Name="MapKind" HorizontalAlignment="Stretch"/>
+                  <Grid Name="Heatmap" Grid.Row="1" ColumnSpacing="3" RowSpacing="3"/>
+                  <TextBlock Name="MapHint" Grid.Row="2" FontSize="11" Classes="dim" TextTrimming="CharacterEllipsis"/>
+                </Grid>
+              </TabItem>
+            </TabControl>
+          </Grid>
+        </Border>
+      </Grid>
+      <Border Name="Welcome" Background="White" CornerRadius="9" BorderBrush="#D6DFE8" BorderThickness="1">
+        <Grid ColumnDefinitions="5*,4*">
+          <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="480" Margin="38" Spacing="18">
+            <TextBlock Foreground="#00786C" FontWeight="Bold" Text="CIS DESK     /     本地工作台" FontSize="15"/>
+            <TextBlock Text="从整批图像，定位到异常像素" FontSize="29" TextWrapping="Wrap" FontWeight="Bold" Foreground="#132941"/>
+            <TextBlock FontSize="15" LineHeight="26" Foreground="#50647C" TextWrapping="Wrap" Text="添加 RAW、BIN、JPEG 或 PNG 文件。原图保留在原目录，版本、检测明细和复核意见保存在本地项目中。"/>
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Button Classes="accent" Name="NewStart" Click="OnAction" Content="新建项目" Padding="22,10"/>
+              <Button Name="OpenStart" Click="OnAction" Content="打开已有项目" Padding="22,10"/>
+              <Button Name="Demo" Click="OnAction" Content="体验示例" Padding="22,10"/>
+            </StackPanel>
+            <TextBlock Name="Recent" Classes="dim" MaxWidth="460" TextWrapping="Wrap"/>
+          </StackPanel>
+          <Border Grid.Column="1" Margin="0,40,40,40" CornerRadius="10" Background="#F1F6FA" Padding="35">
+            <StackPanel VerticalAlignment="Center" Spacing="14" MaxWidth="385">
+              <TextBlock Text="示例项目  /  9 个文件" Foreground="#0D776E" FontWeight="Bold" FontSize="15"/>
+              <TextBlock Text="A2.raw" FontSize="28" FontWeight="SemiBold" Foreground="#192F4C"/>
+              <TextBlock Text="第 62 列 · 64 个像素连续偏亮" Foreground="#53667D"/>
+              <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,*,*" RowSpacing="10">
+                <TextBlock Text="检测门槛" Classes="dim"/><TextBlock Text="坏列" Classes="dim" Grid.Column="1"/><TextBlock Text="演示结论" Classes="dim" Grid.Column="2"/>
+                <TextBlock Grid.Row="1" Text="40 DN"/><TextBlock Grid.Row="1" Grid.Column="1" Text="1"/><TextBlock Grid.Row="1" Grid.Column="2" Text="FAIL" Foreground="#B74335" FontWeight="Bold"/>
+                <TextBlock Grid.Row="2" Text="56 DN"/><TextBlock Grid.Row="2" Grid.Column="1" Text="0"/><TextBlock Grid.Row="2" Grid.Column="2" Text="PASS" Foreground="#007561" FontWeight="Bold"/>
+              </Grid>
+              <TextBlock Text="点击“体验示例”实算两组参数。示例只用于复核算法，量产规格需要单独配置。" TextWrapping="Wrap" Foreground="#52657B" LineHeight="23"/>
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="3" ColumnDefinitions="*,190,Auto" Margin="16,0" ColumnSpacing="12">
+      <TextBlock Name="Status" Classes="dim" Text="原图只读  ·  离线计算" TextTrimming="CharacterEllipsis"/>
+      <ProgressBar Name="Progress" Grid.Column="1" Foreground="#00857C" Height="5" VerticalAlignment="Center" Maximum="100"/>
+      <TextBlock Grid.Column="2" Name="Version" Classes="dim" Text="CIS Desk   1.0"/>
+    </Grid>
+  </Grid>
+</Window>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>CisDesk</AssemblyName>
+    <ApplicationIcon>../PixelViewer/PixelViewer.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>en;zh-Hans;zh-Hant</SatelliteResourceLanguages>
+    <Product>CIS Desk</Product>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PixelViewer/PixelViewer.csproj" />
+  </ItemGroup>
+</Project>

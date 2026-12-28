@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Cis.Codecs/Cis.Codecs.csproj" />
+    <ProjectReference Include="../Cis.Storage/Cis.Storage.csproj" />
+  </ItemGroup>
+</Project>

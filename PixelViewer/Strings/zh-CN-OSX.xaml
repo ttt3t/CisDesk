@@ -1,0 +1,19 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ResourceDictionary xmlns="https://github.com/avaloniaui" 
+					xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+					xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+	<!-- App -->
+	<sys:String x:Key="String/App.Shutdown">退出 PixelViewer</sys:String>
+
+	<!-- SessionControl -->
+	<sys:String x:Key="String/SessionControl.DragDropHint.Section2">(⌘O) 以打开图像文件。</sys:String>
+	<sys:String x:Key="String/SessionControl.FitRenderedImageToViewport">调整至窗口大小 (⌘0)</sys:String>
+	<sys:String x:Key="String/SessionControl.OpenSourceFile">打开图像文件 (⌘O)</sys:String>
+	<sys:String x:Key="String/SessionControl.SaveImage">保存图像 (⌘S)</sys:String>
+	<sys:String x:Key="String/SessionControl.ShowFileInExplorer">在 Finder 中显示文件</sys:String>
+	<sys:String x:Key="String/SessionControl.ZoomIn">放大 (⌘+)</sys:String>
+	<sys:String x:Key="String/SessionControl.ZoomOut">缩小 (⌘-)</sys:String>
+	<sys:String x:Key="String/SessionControl.ZoomToOriginalImageSize">缩放至 100% (⌘1)</sys:String>
+
+</ResourceDictionary>

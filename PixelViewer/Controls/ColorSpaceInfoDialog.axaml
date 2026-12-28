@@ -1,0 +1,185 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+		xmlns:abControls="using:CarinaStudio.Controls"
+		xmlns:aConverters="using:Avalonia.Data.Converters"
+		xmlns:appControls="using:Carina.PixelViewer.Controls"
+		xmlns:appConverters="using:Carina.PixelViewer.Data.Converters"
+		xmlns:appMedia="using:Carina.PixelViewer.Media"
+        xmlns:asControls="using:CarinaStudio.AppSuite.Controls"
+        xmlns:asMedia="using:CarinaStudio.AppSuite.Media"
+        xmlns:asXaml="using:CarinaStudio.AppSuite.Xaml"
+        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+        x:Class="Carina.PixelViewer.Controls.ColorSpaceInfoDialog"
+		Name="dialog"
+		Classes="Dialog"
+        MinHeight="{DynamicResource Double/ColorSpaceInfoDialog.MinHeight}"
+        MinWidth="{DynamicResource Double/ColorSpaceInfoDialog.MinWidth}"
+        Title="{asXaml:StringResource ColorSpaceInfoDialog.Title}"
+		Width="{DynamicResource Double/ColorSpaceInfoDialog.Width}">
+
+	<DockPanel>
+
+		<!-- Control buttons -->
+		<Border Classes="Dialog_ControlButtonsPanel">
+			<StackPanel Classes="Dialog_ControlButtonsPanel">
+				<Button asControls:DialogElement.ButtonRole="Control" Command="{Binding #dialog.GenerateResultCommand}" Content="{asXaml:StringResource Common.OK}"/>
+				<Button asControls:DialogElement.ButtonRole="Control" Command="{Binding #dialog.Close}" Content="{asXaml:StringResource Common.Cancel}" IsVisible="{Binding !#dialog.IsReadOnly}"/>
+			</StackPanel>
+		</Border>
+
+		<!-- Content -->
+		<Grid ColumnDefinitions="*,*">
+			
+			<!-- Diagrams -->
+			<ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+				<Border Name="diagramBaseContainer" Classes="Dialog_ContentPanel_WithItemsGroups" VerticalAlignment="Top">
+					<Border Classes="Dialog_ItemsGroup_Container">
+						<StackPanel>
+							
+							<!-- Reference color space -->
+							<asControls:DialogItem>
+								<StackPanel>
+									<TextBlock Text="{asXaml:StringResource ColorSpaceInfoDialog.ReferenceColorSpace}" asControls:TextElement.Role="Label"/>
+									<TextBlock Text="{asXaml:StringResource ColorSpaceInfoDialog.ReferenceColorSpace.Description}" asControls:TextElement.Role="DescriptionBelowLabel"/>
+								</StackPanel>
+								<ComboBox asControls:DialogElement.IsDialogItemInput="True" ItemsSource="{Binding #dialog.ReferenceColorSpaces}" SelectedItem="{Binding #dialog.ReferenceColorSpace, Mode=TwoWay}">
+									<ComboBox.ItemTemplate>
+										<DataTemplate x:DataType="appMedia:ColorSpace">
+											<Grid ColumnDefinitions="*,Auto">
+												<TextBlock Text="{Binding Converter={x:Static appConverters:ColorSpaceToStringConverter.Default}}" VerticalAlignment="Center"/>
+												<Border Background="{DynamicResource Brush/SessionControl.ColorSpaceLabel.Background.SystemDefined}" BorderBrush="{DynamicResource Brush/SessionControl.ImageFormatCategoryLabel.Border}" BorderThickness="{DynamicResource Thickness/SessionControl.ImageFormatCategoryLabel.Border}" CornerRadius="{DynamicResource CornerRadius/SessionControl.ImageFormatCategoryLabel}" Grid.Column="1" IsVisible="{Binding IsSystemDefined}" Margin="{DynamicResource Thickness/SessionControl.ImageFormatCategoryLabel.Margin}" Padding="{DynamicResource Thickness/SessionControl.ImageFormatCategoryLabel.Padding}" VerticalAlignment="Center">
+													<TextBlock FontSize="{DynamicResource Double/SessionControl.ImageFormatCategoryLabel.FontSize}" FontWeight="Bold" Foreground="{DynamicResource Brush/SessionControl.ImageFormatCategoryLabel.Foreground}" Text="{asXaml:StringResource SessionControl.ColorSpace.SystemDefined}"/>
+												</Border>
+												<Border Background="{DynamicResource Brush/SessionControl.ColorSpaceLabel.Background.Custom}" BorderBrush="{DynamicResource Brush/SessionControl.ImageFormatCategoryLabel.Border}" BorderThickness="{DynamicResource Thickness/SessionControl.ImageFormatCategoryLabel.Border}" CornerRadius="{DynamicResource CornerRadius/SessionControl.ImageFormatCategoryLabel}" Grid.Column="1" IsVisible="{Binding IsUserDefined}" Margin="{DynamicResource Thickness/SessionControl.ImageFormatCategoryLabel.Margin}" Padding="{DynamicResource Thickness/SessionControl.ImageFormatCategoryLabel.Padding}" VerticalAlignment="Center">
+													<TextBlock FontSize="{DynamicResource Double/SessionControl.ImageFormatCategoryLabel.FontSize}" FontWeight="Bold" Foreground="{DynamicResource Brush/SessionControl.ImageFormatCategoryLabel.Foreground}" Text="{asXaml:StringResource Common.Custom}"/>
+												</Border>
+											</Grid>
+										</DataTemplate>
+									</ComboBox.ItemTemplate>
+								</ComboBox>
+							</asControls:DialogItem>
+							<Separator asControls:DialogElement.SeparatorType="Item"/>
+
+							<!-- Diagrams -->
+							<asControls:DialogItem>
+								<TextBlock Text="{asXaml:StringResource ColorSpaceInfoDialog.Diagram}" asControls:TextElement.Role="Label"/>
+								<ComboBox Name="diagramTypeComboBox" asControls:DialogElement.IsDialogItemInput="True" SelectedIndex="0">
+									<ComboBoxItem Content="{asXaml:StringResource ColorSpaceInfoDialog.ChromaticityDiagram}"/>
+									<ComboBoxItem Content="{asXaml:StringResource ColorSpaceInfoDialog.ToLinearTransferFunctionDiagram}"/>
+									<ComboBoxItem Content="{asXaml:StringResource ColorSpaceInfoDialog.ToNonLinearTransferFunctionDiagram}"/>
+								</ComboBox>
+							</asControls:DialogItem>
+							<Separator asControls:DialogElement.SeparatorType="Small"/>
+
+							<!-- Diagrams -->
+							<Panel>
+
+								<!-- xy chromaticity diagram -->
+								<Border BorderBrush="{DynamicResource Brush/Control.Border}" BorderThickness="{StaticResource Thickness/Control.Border}" Height="{Binding $self.Bounds.Width}" Opacity="1">
+									<Border.Transitions>
+										<Transitions>
+											<DoubleTransition Property="Opacity" Duration="{StaticResource TimeSpan/Animation.Fast}"/>
+										</Transitions>
+									</Border.Transitions>
+									<appControls:CieChromaticityDiagram Name="chromaticityDiagram"/>
+								</Border>
+
+								<!-- To linear transfer function diagram -->
+								<Border BorderBrush="{DynamicResource Brush/Control.Border}" BorderThickness="{StaticResource Thickness/Control.Border}" Height="{Binding $self.Bounds.Width}" Opacity="0">
+									<Border.Transitions>
+										<Transitions>
+											<DoubleTransition Property="Opacity" Duration="{StaticResource TimeSpan/Animation.Fast}"/>
+										</Transitions>
+									</Border.Transitions>
+									<appControls:NormalizedTransferFunctionsDiagram Name="toLinearTransferFuncDiagram" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+								</Border>
+
+								<!-- To non-linear transfer function diagram -->
+								<Border BorderBrush="{DynamicResource Brush/Control.Border}" BorderThickness="{StaticResource Thickness/Control.Border}" Height="{Binding $self.Bounds.Width}" Opacity="0">
+									<Border.Transitions>
+										<Transitions>
+											<DoubleTransition Property="Opacity" Duration="{StaticResource TimeSpan/Animation.Fast}"/>
+										</Transitions>
+									</Border.Transitions>
+									<appControls:NormalizedTransferFunctionsDiagram Name="toNonLinearTransferFuncDiagram"/>
+								</Border>
+
+							</Panel>
+							
+						</StackPanel>
+					</Border>
+
+				</Border>
+			</ScrollViewer>
+
+			<!-- color space info -->
+			<ScrollViewer Grid.Column="1">
+				<StackPanel Classes="Dialog_ContentPanel_WithItemsGroups" Margin="{StaticResource Thickness/ColorSpaceInfoDialog.RightContentPanel.Padding}">
+
+					<!-- Name -->
+					<Border Classes="Dialog_ItemsGroup_Container">
+						<asControls:DialogItem ItemSize="Small">
+							<TextBlock Text="{asXaml:StringResource ColorSpaceInfoDialog.Name}" asControls:TextElement.Role="Label"/>
+							<TextBox Name="nameTextBox" asControls:DialogElement.IsDialogItemInput="True" IsReadOnly="{Binding #dialog.IsReadOnly}" MaxLength="1024"/>
+						</asControls:DialogItem>
+					</Border>
+					<Separator asControls:DialogElement.SeparatorType="Large"/>
+
+					<!-- White point and primaries -->
+					<TextBlock Text="{asXaml:StringResource ColorSpaceInfoDialog.Primaries}" asControls:TextElement.Role="DialogItemsGroupHeader"/>
+					<Border Classes="Dialog_ItemsGroup_Container">
+						<StackPanel>
+
+							<asControls:DialogItem ItemSize="Small">
+								<TextBlock Text="{asXaml:StringResource ColorSpaceInfoDialog.RedPrimary}" asControls:TextElement.Role="Label"/>
+								<TextBox Name="redPrimaryTextBox" asControls:DialogElement.IsDialogItemInput="True" FontFamily="{x:Static asMedia:BuiltInFonts.RobotoMono}" IsReadOnly="True"/>
+							</asControls:DialogItem>
+							<Separator asControls:DialogElement.SeparatorType="Item"/>
+							<asControls:DialogItem ItemSize="Small">
+								<TextBlock Text="{asXaml:StringResource ColorSpaceInfoDialog.GreenPrimary}" asControls:TextElement.Role="Label"/>
+								<TextBox Name="greenPrimaryTextBox" asControls:DialogElement.IsDialogItemInput="True" FontFamily="{x:Static asMedia:BuiltInFonts.RobotoMono}" IsReadOnly="True"/>
+							</asControls:DialogItem>
+							<Separator asControls:DialogElement.SeparatorType="Item"/>
+							<asControls:DialogItem ItemSize="Small">
+								<TextBlock Text="{asXaml:StringResource ColorSpaceInfoDialog.BluePrimary}" asControls:TextElement.Role="Label"/>
+								<TextBox Name="bluePrimaryTextBox" asControls:DialogElement.IsDialogItemInput="True" FontFamily="{x:Static asMedia:BuiltInFonts.RobotoMono}" IsReadOnly="True"/>
+							</asControls:DialogItem>
+							<Separator asControls:DialogElement.SeparatorType="Item"/>
+							<asControls:DialogItem ItemSize="Small">
+								<TextBlock Text="{asXaml:StringResource ColorSpaceInfoDialog.WhitePoint}" asControls:TextElement.Role="Label"/>
+								<TextBox Name="whitePointTextBox" asControls:DialogElement.IsDialogItemInput="True" FontFamily="{x:Static asMedia:BuiltInFonts.RobotoMono}" IsReadOnly="True"/>
+							</asControls:DialogItem>
+							<Separator asControls:DialogElement.SeparatorType="InnerItem" IsVisible="{Binding #whitePointDescriptionTextBlock.IsVisible}"/>
+							<SelectableTextBlock Name="whitePointDescriptionTextBlock" asControls:TextElement.Role="DescriptionBelowLabel"/>
+
+						</StackPanel>
+					</Border>
+					<Separator asControls:DialogElement.SeparatorType="Large"/>
+
+					<!-- Other information -->
+					<TextBlock Text="{asXaml:StringResource ColorSpaceInfoDialog.Other}" asControls:TextElement.Role="DialogItemsGroupHeader"/>
+					<Border Classes="Dialog_ItemsGroup_Container">
+						<StackPanel>
+
+							<asControls:DialogItem ItemSize="Small">
+								<SelectableTextBlock Name="linearizationDescriptionTextBlock" Classes="Dialog_TextBlock" TextWrapping="Wrap"/>
+							</asControls:DialogItem>
+							<Separator asControls:DialogElement.SeparatorType="InnerItem" IsVisible="{Binding #dialog.ColorSpace.Uri, Converter={x:Static aConverters:ObjectConverters.IsNotNull}}"/>
+							<abControls:LinkTextBlock HorizontalAlignment="Left" IsVisible="{Binding #dialog.ColorSpace.Uri, Converter={x:Static aConverters:ObjectConverters.IsNotNull}}" Text="{asXaml:StringResource Common.KnowMoreAbout}" asControls:TextElement.Role="DialogBody" Uri="{Binding #dialog.ColorSpace.Uri}"/>
+
+						</StackPanel>
+					</Border>
+
+				</StackPanel>
+			</ScrollViewer>
+
+			<!-- Shadows -->
+			<Border Grid.ColumnSpan="2" HorizontalAlignment="Stretch" asControls:ControlShadow.Position="Top" asControls:ControlShadow.Source="ControlButtonsPanel" VerticalAlignment="Bottom"/>
+
+		</Grid>
+
+	</DockPanel>
+	
+</Window>

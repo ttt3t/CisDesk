@@ -1,0 +1,237 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+		xmlns:abConverters="using:CarinaStudio.Data.Converters"
+		xmlns:aConverters="using:Avalonia.Data.Converters"
+        xmlns:app="using:Carina.PixelViewer"
+        xmlns:appViewModels="using:Carina.PixelViewer.ViewModels"
+		xmlns:asControls="using:CarinaStudio.AppSuite.Controls"
+		xmlns:asConverters="using:CarinaStudio.AppSuite.Converters"
+        xmlns:asXaml="using:CarinaStudio.AppSuite.Xaml"
+        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+        x:Class="Carina.PixelViewer.MainWindow"
+        x:DataType="{x:Type appViewModels:Workspace}"
+        Name="window"
+		Classes="Tabbed"
+        Icon="/PixelViewer.ico"
+		MinHeight="{DynamicResource Double/MainWindow.MinHeight}"
+		MinWidth="{DynamicResource Double/MainWindow.MinWidth}">
+
+	<Window.ExtendClientAreaTitleBarHeightHint>
+		<MultiBinding Converter="{x:Static abConverters:DoubleConverters.Addition}">
+			<Binding ElementName="tabControl" Path="TabStripSize"/>
+			<Binding RelativeSource="{RelativeSource Mode=Self}" Path="ContentPadding.Top"/>
+		</MultiBinding>
+	</Window.ExtendClientAreaTitleBarHeightHint>
+
+	<!-- Data templates -->
+	<Window.DataTemplates>
+		<DataTemplate DataType="{x:Type appViewModels:Session}">
+			<Grid ColumnDefinitions="*,Auto">
+				<Grid.ContextMenu>
+					<ContextMenu Placement="Bottom">
+						<MenuItem Command="{Binding #window.SetCustomSessionTitleCommand}" CommandParameter="{Binding $parent[TabItem]}" Header="{DynamicResource String/MainWindow.SetCustomSessionTitle}">
+							<MenuItem.Icon>
+								<Image Classes="MenuItem_Icon" Source="{DynamicResource Image/Icon.Edit.Outline}"/>
+							</MenuItem.Icon>
+						</MenuItem>
+						<MenuItem Command="{Binding #window.ResetSessionTitleCommand}" CommandParameter="{Binding $parent[TabItem]}" Header="{DynamicResource String/MainWindow.ResetSessionTitle}" IsEnabled="{Binding CustomTitle, Converter={x:Static aConverters:ObjectConverters.IsNotNull}}"/>
+						<Separator/>
+						<MenuItem Command="{Binding #window.DuplicateSessionCommand}" CommandParameter="{Binding $parent[TabItem]}" Header="{DynamicResource String/MainWindow.DuplicateSession}" InputGesture="{OnPlatform Default='Ctrl+Shift+D', macOS='Cmd+D'}" IsEnabled="{Binding IsSourceOpened}">
+							<MenuItem.Icon>
+								<Image Classes="MenuItem_Icon" Source="{DynamicResource Image/Icon.Duplicate.Outline}"/>
+							</MenuItem.Icon>
+						</MenuItem>
+						<MenuItem Name="duplicateToWindowMenuItem" Header="{DynamicResource String/MainWindow.DuplicateSessionToWindow}" IsEnabled="{Binding IsSourceOpened}">
+							<MenuItem.Icon>
+								<Image Classes="MenuItem_Icon" Source="{DynamicResource Image/Icon.Duplicate.Outline}"/>
+							</MenuItem.Icon>
+						</MenuItem>
+						<MenuItem Name="moveToWindowMenuItem"
+						          Header="{DynamicResource String/MainWindow.MoveSessionToWindow}"
+						          IsEnabled="{asXaml:OrBindings
+						              {Binding #window.HasMultipleMainWindows},
+						              {Binding #window.HasMultipleSessions}
+						          }">
+							<MenuItem.Icon>
+								<Image Classes="MenuItem_Icon" Source="{DynamicResource Image/Icon.MoveToWindow}"/>
+							</MenuItem.Icon>
+						</MenuItem>
+						<Separator/>
+						<MenuItem Command="{Binding #window.CloseMainTabItemCommand}" CommandParameter="{Binding $parent[TabItem]}" Header="{DynamicResource String/Common.CloseTab}" InputGesture="{OnPlatform Default='Ctrl+W', macOS='Cmd+W'}">
+							<MenuItem.Icon>
+								<Image Classes="MenuItem_Icon" Source="{DynamicResource Image/Icon.CloseTab.Outline}"/>
+							</MenuItem.Icon>
+						</MenuItem>
+						<MenuItem Command="{Binding #window.CloseMainTabItemsOtherThanCommand}" CommandParameter="{Binding $parent[TabItem]}" Header="{DynamicResource String/Common.CloseOtherTabs}" IsEnabled="{Binding #window.HasMultipleSessions}">
+							<MenuItem.Icon>
+								<Image Classes="MenuItem_Icon" Source="{DynamicResource Image/Icon.CloseOtherTabs.Outline}"/>
+							</MenuItem.Icon>
+						</MenuItem>
+						<MenuItem Name="closeTabsRightMenuItem" Command="{Binding #window.CloseMainTabItemsRightOfCommand}" CommandParameter="{Binding $parent[TabItem]}" Header="{DynamicResource String/Common.CloseTabsRight}">
+							<MenuItem.Icon>
+								<Image Classes="MenuItem_Icon" Source="{DynamicResource Image/Icon.CloseTabsRight.Outline}"/>
+							</MenuItem.Icon>
+						</MenuItem>
+						<MenuItem Command="{Binding #window.CloseAllMainTabItems}" Header="{DynamicResource String/Common.CloseAllTabs}">
+							<MenuItem.Icon>
+								<Image Classes="MenuItem_Icon" Source="{DynamicResource Image/Icon.CloseAllTabs.Outline}"/>
+							</MenuItem.Icon>
+						</MenuItem>
+					</ContextMenu>
+				</Grid.ContextMenu>
+				<Grid Background="{x:Static Brushes.Transparent}" ColumnDefinitions="Auto,*">
+					<ToolTip.Tip>
+						<StackPanel Margin="{DynamicResource Thickness/MainWindow.TabItem.ToolTip.Padding}">
+							<StackPanel.Styles>
+								<Style Selector="Image.ToolTipIcon">
+									<Setter Property="Height" Value="{DynamicResource Double/MainWindow.TabItem.ToolTip.Icon.Size}"/>
+									<Setter Property="Margin" Value="{DynamicResource Thickness/MainWindow.TabItem.ToolTip.Icon.Margin}"/>
+									<Setter Property="Stretch" Value="Uniform"/>
+									<Setter Property="VerticalAlignment" Value="Center"/>
+									<Setter Property="Width" Value="{DynamicResource Double/MainWindow.TabItem.ToolTip.Icon.Size}"/>
+								</Style>
+								<Style Selector="TextBlock.ToolTipText">
+									<Setter Property="VerticalAlignment" Value="Center"/>
+								</Style>
+							</StackPanel.Styles>
+							<Panel>
+								<TextBlock FontWeight="Bold" IsVisible="{Binding SourceFileName, Converter={x:Static aConverters:StringConverters.IsNotNullOrEmpty}}" Text="{Binding SourceFileName}" TextWrapping="Wrap"/>
+								<TextBlock FontWeight="Bold" IsVisible="{Binding SourceFileName, Converter={x:Static aConverters:StringConverters.IsNullOrEmpty}}" Text="{DynamicResource String/Session.EmptyTitle}"/>
+							</Panel>
+							<StackPanel IsVisible="{Binding SourceFileName, Converter={x:Static aConverters:StringConverters.IsNotNullOrEmpty}}">
+								<Separator Classes="Dialog_Separator_Small"/>
+								<StackPanel IsVisible="{Binding !IsHibernated}">
+									<StackPanel Orientation="Horizontal">
+										<TextBlock Classes="ToolTipText">
+											<TextBlock.Text>
+												<MultiBinding StringFormat="{}{0}x{1}">
+													<Binding Path="ImageWidth"/>
+													<Binding Path="ImageHeight"/>
+												</MultiBinding>
+											</TextBlock.Text>
+										</TextBlock>
+										<Separator Classes="Dialog_Separator_Small"/>
+										<TextBlock Classes="ToolTipText" Text="{Binding ImageRenderer.Format.DisplayName}"/>
+									</StackPanel>
+									<StackPanel Orientation="Horizontal">
+										<TextBlock Classes="ToolTipText" Text="{DynamicResource String/MainWindow.Session.RenderedImagesMemoryUsage}"/>
+										<TextBlock Classes="ToolTipText" Text="{Binding RenderedImagesMemoryUsage, Converter={x:Static asConverters:FileSizeConverter.Default}}"/>
+									</StackPanel>
+								</StackPanel>
+								<StackPanel IsVisible="{Binding IsHibernated}" Orientation="Horizontal">
+									<Image Classes="ToolTipIcon" Source="{DynamicResource Image/Icon.Leaf.Colored}"/>
+									<TextBlock Classes="ToolTipText" Text="{DynamicResource String/MainWindow.Session.Hibernated}"/>
+								</StackPanel>
+							</StackPanel>
+						</StackPanel>
+					</ToolTip.Tip>
+					<Panel Classes="TabItem_Icon">
+						<Image Classes="Icon" Source="{DynamicResource Image/Icon.Tab}" IsVisible="{Binding !IsSourceOpened}"/>
+						<Panel IsEnabled="{Binding !IsHibernated}" IsVisible="{Binding IsSourceOpened}">
+							<Image Classes="Icon" Source="{DynamicResource Image/Icon.Image}" IsVisible="{Binding InsufficientMemoryForRenderedImage}"/>
+							<Image Classes="Icon" Source="{DynamicResource Image/Icon.Image.Active}" IsVisible="{Binding !InsufficientMemoryForRenderedImage}"/>
+						</Panel>
+					</Panel>
+					<TextBlock Classes="TabItem_TextBlock" Grid.Column="1" Text="{Binding Title}"/>
+				</Grid>
+				<Button Classes="TabItem_Button" Command="{Binding #window.CloseMainTabItemCommand}" CommandParameter="{Binding $parent[TabItem]}" Grid.Column="1" ToolTip.Tip="{DynamicResource String/Common.CloseTab.WithGesture}">
+					<Button.IsVisible>
+						<MultiBinding Converter="{x:Static BoolConverters.Or}">
+							<Binding Path="IsSelected" RelativeSource="{RelativeSource AncestorType={x:Type TabItem}}"/>
+							<Binding Path="IsPointerOver" RelativeSource="{RelativeSource AncestorType={x:Type TabItem}}"/>
+						</MultiBinding>
+					</Button.IsVisible>
+					<Image Classes="Icon" Source="{DynamicResource Image/Icon.Close}"/>
+				</Button>
+			</Grid>
+		</DataTemplate>
+	</Window.DataTemplates>
+
+	<!-- Resources -->
+	<Window.Resources>
+
+		<!-- Native menu -->
+		<NativeMenu x:Key="duplicateToWindowNativeMenu"/>
+		<NativeMenu x:Key="moveToWindowNativeMenu"/>
+		<NativeMenu x:Key="nativeMenu">
+			<NativeMenuItem Header="{DynamicResource String/MainWindow.Windows}">
+				<NativeMenuItem.Menu>
+					<NativeMenu>
+						<NativeMenuItem Command="{Binding #window.CreateMainWindow}" Header="{DynamicResource String/Common.CreateWindow}" Gesture="Cmd+N"/>
+						<NativeMenuItemSeparator/>
+						<NativeMenuItem Command="{Binding #window.LayoutMainWindowsCommand}" CommandParameter="{x:Static asControls:MultiWindowLayout.Horizontal}" Header="{DynamicResource String/MainWindow.LayoutMainWindows.Horizontal}" Icon="{StaticResource Bitmap/Icon.Layout.Horizontal}"/>
+						<NativeMenuItem Command="{Binding #window.LayoutMainWindowsCommand}" CommandParameter="{x:Static asControls:MultiWindowLayout.Vertical}" Header="{DynamicResource String/MainWindow.LayoutMainWindows.Vertical}" Icon="{StaticResource Bitmap/Icon.Layout.Vertical}"/>
+						<NativeMenuItem Command="{Binding #window.LayoutMainWindowsCommand}" CommandParameter="{x:Static asControls:MultiWindowLayout.Tile}" Header="{DynamicResource String/MainWindow.LayoutMainWindows.Tile}" Icon="{StaticResource Bitmap/Icon.Layout.Tile}"/>
+					</NativeMenu>
+				</NativeMenuItem.Menu>
+			</NativeMenuItem>
+			<NativeMenuItem Header="{DynamicResource String/MainWindow.Tabs}">
+				<NativeMenuItem.Menu>
+					<NativeMenu>
+						<NativeMenuItem Command="{Binding #window.CreateMainTabItem}" Header="{DynamicResource String/Common.CreateTab}" Gesture="Cmd+T"/>
+						<NativeMenuItemSeparator/>
+						<NativeMenuItem Command="{Binding #window.SetCurrentCustomSessionTitle}" Header="{DynamicResource String/MainWindow.SetCustomSessionTitle}"/>
+						<NativeMenuItem Command="{Binding #window.ResetCurrentSessionTitle}" Header="{DynamicResource String/MainWindow.ResetSessionTitle}" IsEnabled="{Binding ActivatedSession.CustomTitle, Converter={x:Static aConverters:ObjectConverters.IsNotNull}, FallbackValue=False}"/>
+						<NativeMenuItemSeparator/>
+						<NativeMenuItem Command="{Binding #window.DuplicateCurrentSession}" Gesture="Cmd+D" Header="{DynamicResource String/MainWindow.DuplicateSession}" IsEnabled="{Binding ActivatedSession.IsSourceOpened, FallbackValue=False}"/>
+						<NativeMenuItem Header="{DynamicResource String/MainWindow.DuplicateSessionToWindow}" IsEnabled="{Binding ActivatedSession.IsSourceOpened, FallbackValue=False}" Menu="{StaticResource duplicateToWindowNativeMenu}"/>
+						<NativeMenuItem Header="{DynamicResource String/MainWindow.MoveSessionToWindow}"
+						                IsEnabled="{asXaml:OrBindings
+						                    {Binding #window.HasMultipleMainWindows},
+						                    {Binding #window.HasMultipleSessions}
+						                }"
+						                Menu="{StaticResource moveToWindowNativeMenu}"/>
+						<NativeMenuItemSeparator/>
+						<NativeMenuItem Command="{Binding #window.CloseCurrentMainTabItem}" Header="{DynamicResource String/Common.CloseTab}" Gesture="Cmd+W"/>
+						<NativeMenuItem Command="{Binding #window.CloseMainTabItemsOtherThanCurrent}" Header="{DynamicResource String/Common.CloseOtherTabs}" IsEnabled="{Binding #window.HasMultipleSessions}"/>
+						<NativeMenuItem Command="{Binding #window.CloseMainTabItemsRightOfCurrent}" Header="{DynamicResource String/Common.CloseTabsRight}" IsEnabled="{Binding #window.CanCloseMainTabItemsRightOfCurrent}"/>
+						<NativeMenuItem Command="{Binding #window.CloseAllMainTabItems}" Header="{DynamicResource String/Common.CloseAllTabs}"/>
+					</NativeMenu>
+				</NativeMenuItem.Menu>
+			</NativeMenuItem>
+			<NativeMenuItem Header="{DynamicResource String/SessionControl.Tools}">
+				<NativeMenuItem.Menu>
+					<NativeMenu>
+						<NativeMenuItem Command="{Binding #window.((app:App)Application).ShowConfigurationEditor}" CommandParameter="EditConfiguration" Header="Edit Configurations…"/>
+					</NativeMenu>
+				</NativeMenuItem.Menu>
+			</NativeMenuItem>
+		</NativeMenu>
+
+	</Window.Resources>
+	
+	<!-- Content -->
+	<Panel>
+
+		<!-- Layout -->
+		<Border Name="baseBorder">
+			<asControls:TabControl Name="tabControl" DragDrop.AllowDrop="True" DragLeaveItem="OnDragLeaveTabItem" DragOverItem="OnDragOverTabItem" DropOnItem="OnDropOnTabItem" ItemDragged="OnTabItemDragged" Padding="0">
+
+				<!-- New tab -->
+				<asControls:TabItem Classes="EmptyWithSeparator">
+					<TabItem.Header>
+						<StackPanel Orientation="Horizontal" Spacing="5">
+							<Button Classes="AddTabItem" Command="{Binding #window.CreateMainTabItem}">
+								<Image Classes="Icon" Source="{DynamicResource Image/Icon.Add}"/>
+							</Button>
+							<Button Click="OnOpenAnalysis" Content="{DynamicResource String/MainWindow.OfflineAnalysis}" Padding="9,3"/>
+						</StackPanel>
+					</TabItem.Header>
+				</asControls:TabItem>
+
+			</asControls:TabControl>
+		</Border>
+		
+		<!-- Notifications -->
+		<DockPanel>
+			<Border Classes="StatusBar" Background="{x:Null}" DockPanel.Dock="Bottom">
+				<TextBlock Classes="StatusBar_TextBlock" Foreground="{x:Null}" Text=" "/>
+			</Border>
+			<asControls:NotificationPresenter Name="notificationPresenter"/>
+		</DockPanel>
+		
+	</Panel>
+	
+</Window>

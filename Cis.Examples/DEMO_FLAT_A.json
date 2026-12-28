@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "recipeId": "DEMO_FLAT_A",
+  "algorithmVersion": "flat-median-v1",
+  "scene": "flat",
+  "input": {
+    "format": "MIPI_RAW10", "width": 96, "height": 64,
+    "rowStrideBytes": 120, "fileHeaderBytes": 0,
+    "frameCount": 1, "frameGapBytes": 0, "fileTrailerBytes": 0,
+    "cfaAtFileOrigin": "RGGB", "whiteLevelDn": 1023,
+    "activeRectXYWH": [0, 0, 96, 64], "blackLevelDn": [64, 64, 64, 64]
+  },
+  "detection": {
+    "neighborRadiusInPhasePlane": 2, "minNeighbors": 8,
+    "brightDn": 40, "darkDn": 40, "relativeEnabled": false,
+    "borderPx": 0, "minValidFraction": 0.8,
+    "line": {
+      "minCoverage": 0.60, "minRunPx": 32, "minValidPx": 32,
+      "samePolarity": false, "removeLineCandidates": true
+    },
+    "cluster": {"connectivity": 8, "minAreaPx": 2, "splitPolarity": false}
+  },
+  "limits": {"isolatedCountMax": 2, "lineCountMax": 0, "clusterCountMax": 0},
+  "framePolicy": "all_must_pass"
+}

@@ -1,0 +1,72 @@
+{
+  "Name": "PixelViewer",
+  "Version": "4.1.6.1122",
+  "InformationalVersion": "2026.1.6",
+  "PageUri": "https://github.com/carina-studio/PixelViewer/releases/tag/2026.1.6",
+  "Packages": [
+    {
+      "Architecture": "Arm64",
+      "BaseVersion": "4.1.5.1030",
+      "OperatingSystem": "Linux",
+      "SHA256": "B27F8742489A5E7CF20572959778C4DC90C74B0F87894748BBCC85039A49AE8F",
+      "Uri": "https://packages.carinastudio.net/PixelViewer/2026.1.6/PixelViewer-2026.1.5-2026.1.6-linux-arm64.zip"
+    },
+    {
+      "Architecture": "X64",
+      "BaseVersion": "4.1.5.1030",
+      "OperatingSystem": "Linux",
+      "SHA256": "33A7FFF4A8CA210D5883A95CF925BD2D3BEAC8AA20C5A8D13EEE470E547044B8",
+      "Uri": "https://packages.carinastudio.net/PixelViewer/2026.1.6/PixelViewer-2026.1.5-2026.1.6-linux-x64.zip"
+    },
+    {
+      "Architecture": "Arm64",
+      "BaseVersion": "4.1.5.1030",
+      "OperatingSystem": "Windows",
+      "SHA256": "689A69B63BA151FC920FC857839B0A2366D7801CD1C124B1BCBA69FECF883892",
+      "Uri": "https://packages.carinastudio.net/PixelViewer/2026.1.6/PixelViewer-2026.1.5-2026.1.6-win-arm64.zip"
+    },
+    {
+      "Architecture": "X64",
+      "BaseVersion": "4.1.5.1030",
+      "OperatingSystem": "Windows",
+      "SHA256": "58D83F7B5978AB57909BC2DC67E163BB1273977A866A085D6D3C25E7BA7FE869",
+      "Uri": "https://packages.carinastudio.net/PixelViewer/2026.1.6/PixelViewer-2026.1.5-2026.1.6-win-x64.zip"
+    },
+    {
+      "Architecture": "Arm64",
+      "OperatingSystem": "Linux",
+      "SHA256": "854CBA490C4583D5DE411941C5F3F60872334682896823D9F3B1E732018664D2",
+      "Uri": "https://packages.carinastudio.net/PixelViewer/2026.1.6/PixelViewer-2026.1.6-linux-arm64.zip"
+    },
+    {
+      "Architecture": "X64",
+      "OperatingSystem": "Linux",
+      "SHA256": "BDE3C535182AF3EB2B1CA42997C3F81911DFF98CAA3E45F5605269330890DEB2",
+      "Uri": "https://packages.carinastudio.net/PixelViewer/2026.1.6/PixelViewer-2026.1.6-linux-x64.zip"
+    },
+    {
+      "Architecture": "Arm64",
+      "OperatingSystem": "OSX",
+      "SHA256": "AD4BC4A9A696CC575D4CEB8EB93629F8E65A7A324BB01C677327E7B0087D10D2",
+      "Uri": "https://packages.carinastudio.net/PixelViewer/2026.1.6/PixelViewer-2026.1.6-osx-arm64.zip"
+    },
+    {
+      "Architecture": "Arm64",
+      "OperatingSystem": "Windows",
+      "SHA256": "C639182674F5E8C001D056D260925CE9C5AFFF9F08D1F9AAF9E467A9EC9A8CA5",
+      "Uri": "https://packages.carinastudio.net/PixelViewer/2026.1.6/PixelViewer-2026.1.6-win-arm64.zip"
+    },
+    {
+      "Architecture": "X64",
+      "OperatingSystem": "OSX",
+      "SHA256": "106465D36A4AFD8CCAC952CE10D3DBA21CD0B5673DE28625961C41303E080847",
+      "Uri": "https://packages.carinastudio.net/PixelViewer/2026.1.6/PixelViewer-2026.1.6-osx-x64.zip"
+    },
+    {
+      "Architecture": "X64",
+      "OperatingSystem": "Windows",
+      "SHA256": "998C4CD09D86971C5F0CB0CC7BC7666B4054DEC0E2DC7DB7A936571588C461CC",
+      "Uri": "https://packages.carinastudio.net/PixelViewer/2026.1.6/PixelViewer-2026.1.6-win-x64.zip"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PixelViewer/PixelViewer.csproj" />
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2"/>
+  </ItemGroup>
+</Project>

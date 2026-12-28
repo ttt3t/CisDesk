@@ -1,0 +1,27 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:asInput="using:CarinaStudio.AppSuite.Input"
+             x:Class="Carina.PixelViewer.App">
+
+	<!-- Resources -->
+	<Application.Resources>
+		<ResourceDictionary>
+			<ResourceDictionary.MergedDictionaries>
+				<ResourceInclude Source="/Styles/Icons.axaml"/>
+			</ResourceDictionary.MergedDictionaries>
+		</ResourceDictionary>
+	</Application.Resources>
+
+	<!-- Native menu -->
+	<NativeMenu.Menu>
+		<NativeMenu>
+			<NativeMenuItem Click="OnNativeMenuItemClick" CommandParameter="AppOptions" Header="{DynamicResource String/SessionControl.ApplicationOptions}"/>
+			<NativeMenuItemSeparator/>
+			<NativeMenuItem Click="OnNativeMenuItemClick" CommandParameter="Feedback" Header="{DynamicResource String/Common.Feedback}"/>
+			<NativeMenuItem Click="OnNativeMenuItemClick" CommandParameter="AppInfo" Header="{DynamicResource String/SessionControl.ApplicationInfo}"/>
+			<NativeMenuItemSeparator/>
+			<NativeMenuItem Click="OnNativeMenuItemClick" CommandParameter="Shutdown" Header="{DynamicResource String/App.Shutdown}" Gesture="{x:Static asInput:KeyGestures.QuitApplication}"/>
+		</NativeMenu>
+	</NativeMenu.Menu>
+	
+</Application>
