@@ -8,7 +8,7 @@ namespace Cis.Codecs;
 /// </summary>
 public static class PreviewPixels
 {
-	public static byte[] Bgra(Frame frame, int step, int plane, double gain, bool orient, CancellationToken ct)
+	public static byte[] Bgra(Frame frame, int step, int plane, double gain, bool orient, CancellationToken ct, bool color = false, bool demosaic = false, bool nearest = false, bool grayscale = false)
 	{
 		var w = ((orient ? frame.DisplayWidth : frame.Width) + step - 1) / step;
 		var h = ((orient ? frame.DisplayHeight : frame.Height) + step - 1) / step;
@@ -30,22 +30,64 @@ public static class PreviewPixels
 						px = Math.Min((px & ~1) | (parity & 1), frame.Width - 1);
 						py = Math.Min((py & ~1) | (parity >> 1), frame.Height - 1);
 					}
-					var code = Show(frame.Samples[py * frame.Width + px]);
-					pixels[offset] = code;
-					pixels[offset + 1] = code;
-					pixels[offset + 2] = code;
+					var value = frame.Samples[py * frame.Width + px];
+					if (plane >= 0 || !color && !demosaic)
+					{
+						// Native CFA gray has exactly one mapping for all four phases.
+						var code = Show(value);
+						pixels[offset] = code;
+						pixels[offset + 1] = code;
+						pixels[offset + 2] = code;
+					}
+					else
+					{
+						var phase = frame.Phase(px, py);
+						var channel = phase switch { 0 => 0, 3 => 2, _ => 1 };
+						if (!demosaic)
+							pixels[offset + 2 - channel] = Show(value);
+						else
+						{
+							var red = channel == 0 ? value : Interpolate(px, py, 0);
+							var green = channel == 1 ? value : Interpolate(px, py, 1);
+							var blue = channel == 2 ? value : Interpolate(px, py, 2);
+							var gray = Show((int)Math.Round(.2126 * red + .7152 * green + .0722 * blue));
+							pixels[offset] = color ? Show(blue) : gray;
+							pixels[offset + 1] = color ? Show(green) : gray;
+							pixels[offset + 2] = color ? Show(red) : gray;
+						}
+					}
 					pixels[offset + 3] = 255;
 				}
 				else
 				{
 					var i = 4 * (py * frame.Width + px);
 					for (var c = 0; c < 3; ++c)
-						pixels[offset + c] = Show(frame.Samples[i + (plane is >= 0 and < 3 ? plane : 2 - c)]);
+						pixels[offset + c] = grayscale && plane < 0 ? Show((int)Math.Round(frame.Value(i / 4))) : Show(frame.Samples[i + (plane is >= 0 and < 3 ? plane : 2 - c)]);
 					pixels[offset + 3] = (byte)(255L * frame.Samples[i + 3] / frame.FullScale);
 				}
 			}
 		}
 		return pixels;
+
+		// The nearest available samples of a missing color are axial or diagonal in a Bayer cell.
+		int Interpolate(int x, int y, int channel)
+		{
+			int sum = 0, n = 0;
+			for (var yy = Math.Max(0, y - 1); yy <= Math.Min(frame.Height - 1, y + 1); ++yy)
+			{
+				for (var xx = Math.Max(0, x - 1); xx <= Math.Min(frame.Width - 1, x + 1); ++xx)
+				{
+					if ((frame.Phase(xx, yy) switch { 0 => 0, 3 => 2, _ => 1 }) != channel)
+						continue;
+					var code = frame.Samples[yy * frame.Width + xx];
+					if (nearest)
+						return code;
+					sum += code;
+					++n;
+				}
+			}
+			return n == 0 ? 0 : (sum + n / 2) / n;
+		}
 	}
 
 	public static void SaveOverlay(string path, Frame frame, IReadOnlyList<Defect> objects, CancellationToken ct)

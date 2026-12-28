@@ -33,6 +33,7 @@
       <Setter Property="VerticalContentAlignment" Value="Center"/>
     </Style>
     <Style Selector="DataGridColumnHeader">
+      <Setter Property="Padding" Value="4,0"/>
       <Setter Property="Background" Value="#F1F5F9"/>
       <Setter Property="Foreground" Value="#405671"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
@@ -54,8 +55,8 @@
       <Setter Property="MinHeight" Value="32"/>
     </Style>
   </Window.Styles>
-  <Grid RowDefinitions="56,56,*,36">
-    <Border Background="#14263C" Padding="17,0">
+  <Grid Name="Shell" RowDefinitions="56,56,*,36">
+    <Border Name="TopBar" Background="#14263C" Padding="17,0">
       <Grid ColumnDefinitions="Auto,*,Auto">
         <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
           <Border Background="#2AD3AE" Width="28" Height="28" CornerRadius="6" Padding="5">
@@ -74,11 +75,11 @@
           <Button Classes="top" Name="Add" Click="OnAction" Content="＋ 目录"/>
           <Button Classes="top" Name="Files" Click="OnAction" Content="＋ 文件"/>
           <Button Classes="top" Name="Rescan" Click="OnAction" Content="增量扫描"/>
-          <Button Classes="top" Name="Tools" Click="OnAction" Content="项目工具"/>
+          <Button Classes="top" Name="Recognize" Click="OnAction" Content="分组确认"/><Button Classes="top" Name="Tools" Click="OnAction" Content="项目工具"/>
         </StackPanel>
       </Grid>
     </Border>
-    <Border Grid.Row="1" Background="White" Padding="14,0" BorderBrush="#D8E1EA" BorderThickness="0,0,0,1">
+    <Border Name="RunBar" Grid.Row="1" Background="White" Padding="14,0" BorderBrush="#D8E1EA" BorderThickness="0,0,0,1">
       <Grid ColumnDefinitions="Auto,*,Auto">
         <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
           <TextBlock Classes="dim" Text="结果 B"/>
@@ -102,15 +103,17 @@
     <Grid Grid.Row="2" Margin="12,10,12,0">
       <Grid Name="Panes" ColumnDefinitions="*,9,405">
         <Border Classes="card">
-          <Grid RowDefinitions="Auto,Auto,Auto,*,42">
-            <Grid ColumnDefinitions="*,Auto" Margin="13,10,10,8">
-              <StackPanel Orientation="Horizontal" Spacing="9">
+          <Grid Name="ResultsPane" RowDefinitions="Auto,Auto,Auto,*,5,152,40" ClipToBounds="True">
+            <Grid ColumnDefinitions="*,Auto" Margin="13,10,10,8" ClipToBounds="True">
+              <StackPanel Orientation="Horizontal" Spacing="9" ClipToBounds="True">
                 <TextBlock Text="文件结果" VerticalAlignment="Center" FontWeight="Bold" FontSize="16" Foreground="#182D47"/>
                 <TextBlock Name="Count" Classes="dim"/>
                 <TextBlock Name="DraftName" Foreground="#006D68" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
-                <Button Name="Views" Click="OnAction" Content="筛选与列"/>
+                <Button Name="ToggleFilters" Click="OnAction" Content="列筛选"/>
+                <Button Name="Reset" Click="OnAction" Content="清空筛选"/>
+                <Button Name="Views" Click="OnAction" Content="筛选与列"/><Button Name="SaveView" Click="OnAction" Content="保存视图"/>
                 <Button Name="Layout" Click="OnAction" Content="图像优先"/>
               </StackPanel>
             </Grid>
@@ -121,17 +124,46 @@
               <Button Name="Refresh" Grid.Column="3" Click="OnAction" Content="刷新"/>
             </Grid>
             <Border Grid.Row="2" Background="#F4F9FA" Padding="13,7" Name="SummaryBar">
-              <TextBlock Name="Rates" TextWrapping="Wrap" Foreground="#285A68" FontSize="12" Text="按文件统计，未运行或未确认的指标显示为 —"/>
+              <StackPanel Spacing="3"><ScrollViewer MaxHeight="56" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"><WrapPanel Name="Conditions"/></ScrollViewer><TextBlock Name="Rates" TextWrapping="Wrap" Foreground="#285A68" FontSize="12" Text="按文件统计，未运行或未确认的指标显示为 —"/></StackPanel>
             </Border>
             <DataGrid Name="Grid" Grid.Row="3" AutoGenerateColumns="False" IsReadOnly="True"
                       CanUserReorderColumns="True" CanUserResizeColumns="True" CanUserSortColumns="True"
-                      GridLinesVisibility="Horizontal" BorderThickness="0" RowHeight="36" ColumnHeaderHeight="36"
+                      GridLinesVisibility="Horizontal" BorderThickness="0" RowHeight="36" ColumnHeaderHeight="68"
                       SelectionMode="Extended" FrozenColumnCount="1" HeadersVisibility="Column"
                       HorizontalGridLinesBrush="#E8EEF4" Background="White"/>
-            <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="10,0">
+            <TextBlock Name="EmptyList" Grid.Row="3" IsHitTestVisible="False" Classes="dim" HorizontalAlignment="Center" IsVisible="False" Text="没有匹配文件 · 可清空筛选"/>
+            <GridSplitter Name="FacetSplitter" Grid.Row="4" Background="#DDE6EF" ResizeDirection="Rows"/>
+            <Grid Grid.Row="5" Name="Facets" ColumnDefinitions="1.2*,*,*,1.45*" Margin="10,4" ColumnSpacing="8">
+              <Grid RowDefinitions="30,*">
+                <TextBox Name="FindSize" PlaceholderText="分辨率  例如 3272x2456" MinHeight="27" Padding="5,3"/>
+                <ScrollViewer Grid.Row="1"><StackPanel Name="ResolutionList"/></ScrollViewer>
+              </Grid>
+              <Grid Grid.Column="1" RowDefinitions="30,*">
+                <TextBlock Text="场景" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                <ScrollViewer Grid.Row="1"><StackPanel Name="SceneGroupList"/></ScrollViewer>
+              </Grid>
+              <Grid Grid.Column="2" RowDefinitions="30,*">
+                <TextBox Name="FindExtension" PlaceholderText="扩展名" MinHeight="27" Padding="5,3"/>
+                <ScrollViewer Grid.Row="1"><StackPanel Name="ExtensionList"/></ScrollViewer>
+              </Grid>
+              <Grid Grid.Column="3" RowDefinitions="28,34,*,*" ColumnDefinitions="*,*" ColumnSpacing="4">
+                <TextBlock Text="R/G  观察范围" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                  <CheckBox Name="Outside" Content="区间外" MinHeight="22" MinWidth="68" FontSize="12"/>
+                  <Button Name="ClearRg" Click="OnAction" Padding="5,0" MinHeight="23" Content="×"/>
+                </StackPanel>
+                <TextBox Name="Low" Grid.Row="1" PlaceholderText="下限"/>
+                <TextBox Name="High" Grid.Row="1" Grid.Column="1" PlaceholderText="上限"/>
+                <Button Name="Below" Grid.Row="2" Click="OnAction" Padding="3,1" MinHeight="22" HorizontalAlignment="Stretch"/>
+                <Button Name="Within" Grid.Column="1" Grid.Row="2" Click="OnAction" Padding="3,1" MinHeight="22" HorizontalAlignment="Stretch"/>
+                <Button Name="Above" Grid.Row="3" Click="OnAction" Padding="3,1" MinHeight="22" HorizontalAlignment="Stretch"/>
+                <Button Name="Missing" Grid.Column="1" Grid.Row="3" Click="OnAction" Padding="3,1" MinHeight="22" HorizontalAlignment="Stretch"/>
+              </Grid>
+            </Grid>
+            <Grid Grid.Row="6" ColumnDefinitions="*,Auto" Margin="10,0" ClipToBounds="True">
               <TextBlock Name="Selection" Classes="dim" Text="双击打开大图，点击异常数字定位。" TextTrimming="CharacterEllipsis"/>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                <Button Name="First" Click="OnAction" Content="首页"/>
+                <Button Name="Fold" Click="OnAction" Content="分类 ▾"/><Button Name="PickPage" Click="OnAction" Content="选本页"/><Button Name="PickAll" Click="OnAction" Content="全选命中"/><Button Name="First" Click="OnAction" Content="首页"/>
                 <Button Name="Prev" Click="OnAction" Content="上一页"/>
                 <TextBlock Name="Page" Classes="dim" Text="1 / 1"/>
                 <Button Name="Next" Click="OnAction" Content="下一页"/>
@@ -140,32 +172,36 @@
           </Grid>
         </Border>
         <GridSplitter Grid.Column="1" Background="Transparent" ResizeDirection="Columns"/>
-        <Border Classes="card" Grid.Column="2">
-          <Grid RowDefinitions="45,*,Auto,Auto,Auto,238">
-            <Grid ColumnDefinitions="*,Auto" Margin="11,0,8,0">
+        <Border Classes="card" Name="ViewerPanel" Grid.Column="2">
+          <Grid Name="ViewerGrid" ColumnDefinitions="*,0" RowDefinitions="45,*,Auto,Auto,Auto,238">
+            <Grid Name="ViewTitle" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="11,0,8,0">
               <TextBlock Name="FileName" VerticalAlignment="Center" Foreground="#192D49" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="图像复核"/>
               <Button Name="Full" Grid.Column="1" Click="OnAction" Content="打开大图"/>
             </Grid>
-            <Border Grid.Row="1" Background="#101D2D" ClipToBounds="True">
+            <Border Name="ViewerSurface" Grid.Row="1" Background="#101D2D" ClipToBounds="True">
               <Grid>
                 <Grid Name="CanvasGroup" ColumnDefinitions="0,*">
                   <cis:FrameCanvas Name="CanvasA" ClipToBounds="True"/>
                   <cis:FrameCanvas Name="CanvasB" Grid.Column="1" ClipToBounds="True"/>
                 </Grid>
                 <TextBlock Name="Placeholder" Foreground="#C3D3E5" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="18" TextWrapping="Wrap" Text="选择文件查看预览"/>
-                <Border IsHitTestVisible="False" Background="#B3101D2D" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="7" Padding="6,3">
+                <Border Name="ImageBadge" IsHitTestVisible="False" Background="#B3101D2D" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="7" Padding="6,3">
                   <TextBlock Name="ImageInfo" Foreground="#E3EDF9" Text="文件坐标 · 0 基" FontSize="12"/>
                 </Border>
               </Grid>
             </Border>
-            <WrapPanel Grid.Row="2" Margin="8,7,5,2">
-              <ComboBox Name="Plane" Width="82" Margin="0,0,4,0"/>
+            <WrapPanel Name="ViewTools" Grid.Row="2" Margin="8,4,5,2">
+              <CheckBox Name="Marks" Content="标注" MinWidth="62"/><CheckBox Name="Color" Content="彩色" MinWidth="62"/><CheckBox Name="Demosaic" Content="解 Bayer" MinWidth="87"/><Button Name="Direct" Click="OnAction" Content="像素直看" Padding="7,3" Margin="0,0,3,0"/><Button Name="LayerMenu" Click="OnAction" Content="图层" Padding="7,3"/><ComboBox Name="Plane" Width="73" Margin="0,0,4,0"/>
               <Button Name="Gain" Click="OnAction" Content="1×" ToolTip.Tip="仅调整显示亮度" Margin="0,0,4,0"/>
               <Button Name="Fit" Click="OnAction" Content="适配" Margin="0,0,6,0"/>
-              <CheckBox Name="Marks" IsChecked="True" Content="标注" MinWidth="60"/>
+              <ComboBox Name="Method" Width="94" Margin="0,0,4,0"/><Button Name="Actual" Click="OnAction" Content="1:1" Padding="6,3" Margin="0,0,5,0"/>
               <CheckBox Name="Dual" Content="A/B" MinWidth="52"/>
+              <Button Name="SaveBase" Click="OnAction" Content="存底图" IsVisible="False"/>
+              <Button Name="SaveMarks" Click="OnAction" Content="存标注图" IsVisible="False"/>
+              <Button Name="PrevImage" Click="OnAction" Content="上一张" IsVisible="False"/>
+              <Button Name="NextImage" Click="OnAction" Content="下一张" IsVisible="False"/>
             </WrapPanel>
-            <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" Margin="9,2,9,4" ColumnSpacing="5">
+            <Grid Name="FrameTools" Grid.Row="3" ColumnDefinitions="*,Auto,Auto" Margin="9,2,9,4" ColumnSpacing="5">
               <ComboBox Name="Frames" HorizontalAlignment="Stretch"/>
               <Button Name="PrevDefect" Grid.Column="1" Click="OnAction" Content="上一处"/>
               <Button Name="NextDefect" Grid.Column="2" Click="OnAction" Content="下一处"/>
@@ -248,7 +284,7 @@
     <Grid Grid.Row="3" ColumnDefinitions="*,190,Auto" Margin="16,0" ColumnSpacing="12">
       <TextBlock Name="Status" Classes="dim" Text="原图只读  ·  离线计算" TextTrimming="CharacterEllipsis"/>
       <ProgressBar Name="Progress" Grid.Column="1" Foreground="#00857C" Height="5" VerticalAlignment="Center" Maximum="100"/>
-      <TextBlock Grid.Column="2" Name="Version" Classes="dim" Text="CIS Desk   1.0"/>
+      <TextBlock Grid.Column="2" Name="Version" Classes="dim" Text="CIS Desk   1.1"/>
     </Grid>
   </Grid>
 </Window>

@@ -30,10 +30,10 @@ sealed partial class AnalysisWindow
 		if (assign)
 		{
 			var rows = await this.ScopeAsync(false);
-			var ids = rows.Where(r => r.Raw).Select(r => r.Id).ToArray();
-			await Task.Run(() => this.catalog!.Assign(ids, recipe.Input, recipe.Input is null ? null : recipe.Scene));
+			var ids = rows.Where(r => r.Raw).ToArray();
+			var update = await Task.Run(() => this.catalog!.Confirm(ids, recipe.Input, null));
 			this.draft = recipe with { Input = this.draft.Input, Scene = this.draft.Scene };
-			this.Message($"已更新 {ids.Length} 张 RAW 的模板绑定，历史测量未改动。");
+			this.Message($"已更新 {update.Applied} 张 RAW 的布局，跳过 {update.Skipped} 张，场景和规格独立设置。");
 		}
 		else
 		{
@@ -79,20 +79,28 @@ sealed partial class AnalysisWindow
 		await done.ShowDialog(this);
 	}
 
+	Filter CaptureFilter() => this.ActiveFilter with
+	{
+		Visible = this.grid.Columns.Where(c => c.IsVisible).Select(c => (string)c.Tag!).ToArray(),
+		Widths = this.grid.Columns.ToDictionary(c => (string)c.Tag!, c => Math.Max(70, c.ActualWidth)),
+	};
+
 	async Task FiltersAsync()
 	{
 		var dialog = new DeskDialog("筛选、排序与可见列", 762, 660);
 		var views = this.catalog!.Views();
 		var names = views.Keys.ToArray();
 		var saved = Choice([ "选择保存的筛选", ..names ]);
+		var preset = Choice([ "保持当前列", "混合目录", "点线簇", "色比", "A/B 对比", "重置布局" ]);
+		dialog.Body.Children.Add(Field("列视图", preset, 330));
 		var name = new TextBox { PlaceholderText = "填写名称可保存筛选" };
 		var a = this.ActiveFilter;
 		var fields = this.grid.Columns.Where(c => c.Tag is string { Length: > 0 }).DistinctBy(c => c.Tag).ToArray();
 		var keys = fields.Select(c => (string)c.Tag!).ToArray();
-		var captions = fields.Select(c => c.Header!.ToString()!.TrimEnd('↑', '↓', ' ')).ToArray();
+		var captions = keys.Select(key => this.captions[key]).ToArray();
 		var ops = new[] { "", ">", ">=", "=", "<=", "<", "<>", "为空", "有值" };
-		var field = Choice(captions, Array.IndexOf(keys, a.Field));
-		var field2 = Choice(captions, Array.IndexOf(keys, a.Field2));
+		var field = Choice(captions, Array.IndexOf(keys, a.Field == "Bad" ? "RawBad" : a.Field));
+		var field2 = Choice(captions, Array.IndexOf(keys, a.Field2 == "Bad" ? "RawBad" : a.Field2));
 		var op = Choice(ops, Array.IndexOf(ops, a.Operator));
 		var op2 = Choice(ops, Array.IndexOf(ops, a.Operator2));
 		var v1 = new TextBox { Text = a.Value.ToString(CultureInfo.InvariantCulture) };
@@ -112,7 +120,7 @@ sealed partial class AnalysisWindow
 		var columns = new WrapPanel();
 		foreach (var c in this.grid.Columns.Skip(1))
 		{
-			var check = new CheckBox { Content = c.Header, IsChecked = c.IsVisible, Width = 111, Tag = c };
+			var check = new CheckBox { Content = this.captions[(string)c.Tag!], IsChecked = c.IsVisible, Width = 111, Tag = c };
 			columns.Children.Add(check);
 		}
 		dialog.Body.Children.Add(columns);
@@ -127,9 +135,35 @@ sealed partial class AnalysisWindow
 		{
 			foreach (var check in columns.Children.OfType<CheckBox>())
 				((DataGridColumn)check.Tag!).IsVisible = check.IsChecked == true;
+			if (preset.SelectedIndex > 0)
+			{
+				foreach (var column in this.grid.Columns)
+				{
+					var key = (string)column.Tag!;
+					column.IsVisible = key is "FileName" or "Resolution" or "SceneGroup" or "Extension" or "Rg" or "Status" ||
+						preset.SelectedIndex switch
+						{
+							1 => key is "Type" or "LayoutState" or "RawBad" or "RawRows" or "RawColumns" or "ImageBad" or "DetectedFormat",
+							2 => key is "RawBad" or "Isolated" or "RawRows" or "RawColumns" or "Clusters" or "MaxArea" or "Lines" or "Longest",
+							3 => key is "Bg" or "GrGb" or "Mean" or "Sdv" or "Saturation",
+							4 => key is "Compared" or "DeltaBad" or "DeltaLines" or "DeltaClusters" or "Previous" or "RawBad",
+							_ => true,
+						};
+				}
+			}
 			if (saved.SelectedIndex > 0)
 			{
 				this.filter = views[names[saved.SelectedIndex - 1]];
+				if (this.filter.Visible is { } visible)
+				{
+					foreach (var column in this.grid.Columns)
+					{
+						var key = (string)column.Tag!;
+						column.IsVisible = visible.Contains(key);
+						if (this.filter.Widths?.TryGetValue(key, out var width) == true)
+							column.Width = new(width);
+					}
+				}
 				this.binding = true;
 				this.Get<TextBox>("Search").Text = this.filter.Text;
 				this.Get<TextBox>("Site").Text = this.filter.Site;
@@ -140,7 +174,7 @@ sealed partial class AnalysisWindow
 			{
 				this.filter = a with
 				{
-					Field = keys[field.SelectedIndex], Field2 = keys[field2.SelectedIndex],
+					Field = keys[Math.Max(0,field.SelectedIndex)], Field2 = keys[Math.Max(0,field2.SelectedIndex)],
 					Operator = ops[op.SelectedIndex], Operator2 = ops[op2.SelectedIndex],
 					Value = double.Parse(v1.Text ?? "0", CultureInfo.InvariantCulture),
 					Value2 = double.Parse(v2.Text ?? "0", CultureInfo.InvariantCulture),
@@ -148,7 +182,7 @@ sealed partial class AnalysisWindow
 				};
 			}
 			if (!string.IsNullOrWhiteSpace(name.Text))
-				this.catalog.SaveView(name.Text, this.filter);
+				this.catalog.SaveView(name.Text, this.CaptureFilter());
 		}
 		await this.RefreshAsync(true);
 	}
@@ -159,14 +193,14 @@ sealed partial class AnalysisWindow
 		var db = this.catalog!;
 		var id = this.runId;
 		var active = this.ActiveFilter;
-		var local = this.grid.SelectedItems.OfType<ResultRow>().ToList();
+		var local = this.picked.ToHashSet();
 		var pageRows = this.current;
 		var result = await Task.Run(() =>
 		{
 			var rows = scope switch
 			{
 				1 => db.Query(id, active, 0, -1, false).Rows,
-				2 => local,
+				2 => db.Query(id, active, 0, -1, false).Rows.Where(r => local.Contains(r.Id)).ToList(),
 				3 => db.Query(id, new(Group: "已标注"), 0, -1, false).Rows,
 				4 => pageRows,
 				_ => db.Query(history ? id : 0, new(Compare: history ? active.Compare : 0), 0, -1, false).Rows,
@@ -221,6 +255,9 @@ sealed partial class AnalysisWindow
 			if (judge && change)
 				throw new InvalidOperationException("草稿改变了测量条件。请使用“开始分析”，或切回原版本只改规格。");
 		}
+		var force = new CheckBox { Content = "强制重算 · 不复用历史测量", IsChecked = false };
+		if (!judge && !resume)
+			dialog.Body.Children.Add(force);
 		var parallel = Choice([ "1", "2", "4", "8" ], Array.IndexOf(new[] { 1, 2, 4, 8 }, this.workers));
 		if (!judge)
 			dialog.Body.Children.Add(Field("并行文件数", parallel));
@@ -229,6 +266,7 @@ sealed partial class AnalysisWindow
 			return;
 		this.workers = int.Parse(parallel.SelectedItem!.ToString()!);
 		var workers = this.workers;
+		var recalculate = force.IsChecked == true;
 		var watch = Stopwatch.StartNew();
 		var id = parent;
 		long lastUpdate = 0;
@@ -255,7 +293,7 @@ sealed partial class AnalysisWindow
 			{
 				if (!resume)
 					id = db.Begin(recipe, rows, parent);
-				await engine.RunAsync(id, workers, Report, token);
+				await engine.RunAsync(id, workers, Report, token, recalculate);
 			}
 		});
 		this.runId = id;
@@ -270,7 +308,7 @@ sealed partial class AnalysisWindow
 		var roots = db.Roots();
 		var dialog = new DeskDialog("项目工具", 680, 395);
 		var root = Choice(roots.Select(r => r.Path).ToArray());
-		var action = Choice([ "导入元数据清单 CSV", "重新定位根目录", "一致性备份项目", "打开项目目录", "打开导出目录", "新建演示项目" ]);
+		var action = Choice([ "导入元数据清单 CSV", "重新定位根目录", "一致性备份项目", "打开项目目录", "打开导出目录", "新建演示项目", "仅补算缺失 R/G · 使用已存通道均值", "将当前文件所在目录加入项目" ]);
 		dialog.Body.Children.Add(Field("操作", action, 565));
 		dialog.Body.Children.Add(Field("根目录 · 用于清单和重定位", root, 565));
 		dialog.Body.Children.Add(Hint("清单按 relative_path 匹配，可含 lot、wafer、die_x、die_y、site、scene、sample_id 等列。重定位只恢复已核对内容摘要的文件。"));
@@ -313,6 +351,18 @@ sealed partial class AnalysisWindow
 				Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
 				return;
 			case 5: await this.RunDemoAsync(); return;
+			case 6:
+				if (this.runId == 0)
+					throw new InvalidOperationException("请先选择已完成的结果版本。");
+				var ids = (await this.ScopeAsync(true)).Select(r => r.Id).ToHashSet();
+				var id = this.runId;
+				var updated = await Task.Run(() => db.RestoreRatios(id, ids, CancellationToken.None));
+				this.Message($"已补算 {updated} 条，缺少通道或参考不足的记录保持空值。原图读取 0 次。");
+				break;
+			case 7:
+				if (this.selected is { } item)
+					await this.ImportAsync([ Path.GetDirectoryName(item.PathName)! ]);
+				return;
 		}
 		await this.RefreshAsync(false);
 	}

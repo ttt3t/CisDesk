@@ -47,6 +47,13 @@ public sealed record Layout
 	public long FrameStart(int index) =>
 		checked(this.FileHeaderBytes + index * ((long)this.RowStrideBytes * this.Height + this.FrameGapBytes));
 
+	public bool Fits(long size)
+	{
+		var payload = (decimal)size - this.FileHeaderBytes - this.FileTrailerBytes + this.FrameGapBytes;
+		var unit = (decimal)this.RowStrideBytes * this.Height + this.FrameGapBytes;
+		return payload > 0 && payload % unit == 0 && payload / unit <= 100000 && (this.FrameCount == 0 || payload / unit == this.FrameCount);
+	}
+
 	public int ResolveFrames(long size)
 	{
 		checked
@@ -73,7 +80,8 @@ public sealed record Layout
 			|| this.WhiteLevelDn <= 0 || this.WhiteLevelDn >= 1 << this.Bits || this.BlackLevelDn.Length != 4
 			|| this.BlackLevelDn.Any(v => v < 0 || v >= this.WhiteLevelDn))
 			throw new InvalidDataException("有效位或黑白电平无效");
-		_ = this.PhaseXor;
+		if (this.CfaAtFileOrigin != "UNKNOWN")
+			_ = this.PhaseXor;
 		if (this.ActiveRectXYWH is not null)
 			Area.From(this.ActiveRectXYWH).Inside(new(0, 0, this.Width, this.Height));
 	}

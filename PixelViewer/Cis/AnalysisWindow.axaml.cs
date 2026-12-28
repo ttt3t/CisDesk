@@ -29,7 +29,7 @@ namespace Carina.PixelViewer.Cis;
 sealed partial class AnalysisWindow : Window
 {
 	const int PageSize = 200;
-	readonly Workspace? workspace;
+
 	readonly DataGrid grid;
 	readonly FrameCanvas canvas;
 	readonly FrameCanvas reference;
@@ -53,22 +53,22 @@ sealed partial class AnalysisWindow : Window
 	bool overlays;
 	bool imageFirst;
 
-	internal AnalysisWindow(Workspace? workspace, string? project = null, string? settingsPath = null)
+	internal AnalysisWindow(Workspace? workspace, string? project = null, string? settingsPath = null, string[]? inputs = null)
 	{
 		if (settingsPath is not null)
 			this.settingsFolder = settingsPath;
-		this.workspace = workspace;
 		AvaloniaXamlLoader.Load(this);
 		this.grid = this.Get<DataGrid>("Grid");
 		this.canvas = this.Get<FrameCanvas>("CanvasB");
 		this.reference = this.Get<FrameCanvas>("CanvasA");
 		this.SetChoices("Scope", [ "整个项目", "当前筛选", "选中行", "已标注", "本页" ]);
-		this.SetChoices("Group", [ "全部", "RAW", "JPEG", "PNG", "FAIL", "PASS", "仅统计", "坏线或大簇", "待处理", "已标注", "翻判", "变化", "重复" ]);
+		this.SetChoices("Group", [ "全部", "RAW", "JPEG", "PNG", "FAIL", "PASS", "仅统计", "坏线或大簇", "待处理", "已标注", "翻判", "变化", "重复", "有坏线", "有簇", "待确认", "格式冲突" ]);
 		this.SetChoices("Plane", [ "原图", "R", "Gr", "Gb", "B" ]);
 		this.SetChoices("Kinds", [ "全部缺陷", "坏点 / 图像异常点", "坏列 / 疑似竖纹", "坏行 / 疑似横纹", "簇", "亮点", "暗点", "剔线点" ]);
 		this.SetChoices("ReviewLabel", [ "确认异常", "疑似误报", "需复测", "纹理干扰", "疑似脏污", "已确认正常" ]);
 		this.Get<TextBox>("Reviewer").Text = Environment.UserName;
 		this.SetupColumns();
+		this.SetupFilters();
 		this.SetupPreview();
 		this.Get<ComboBox>("Group").SelectionChanged += async (_, _) =>
 		{
@@ -103,15 +103,22 @@ sealed partial class AnalysisWindow : Window
 		DragDrop.SetAllowDrop(this, true);
 		this.AddHandler(DragDrop.DragOverEvent, (_, e) =>
 		{
-			e.DragEffects = e.DataTransfer.TryGetFiles() is not null && this.operation is null ? DragDropEffects.Copy : DragDropEffects.None;
+			e.DragEffects = e.DataTransfer.TryGetFiles() is not null ? DragDropEffects.Copy : DragDropEffects.None;
 			e.Handled = true;
 		});
 		this.AddHandler(DragDrop.DropEvent, async (_, e) =>
 		{
 			e.Handled = true;
 			var paths = e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray();
-			if (paths is { Length: > 0 } && this.operation is null)
+			if (paths is not { Length: > 0 })
+				return;
+			if (this.operation is null)
 				await this.GuardAsync(() => this.ImportAsync(paths));
+			else
+			{
+				this.queuedInputs.UnionWith(paths);
+				this.Message($"已排入下次扫描 {this.queuedInputs.Count} 个路径，本次任务范围不变。");
+			}
 		});
 		this.AddHandler(KeyDownEvent, this.OnShortcut, RoutingStrategies.Tunnel);
 		this.Opened += async (_, _) =>
@@ -123,11 +130,14 @@ sealed partial class AnalysisWindow : Window
 					this.Get<TextBlock>("Recent").Text = "上次项目  " + File.ReadAllText(recent);
 				if (project is not null)
 					await this.OpenAsync(project);
+				else if (inputs is { Length: > 0 })
+					await this.ImportAsync(inputs.Where(s => File.Exists(s) || Directory.Exists(s)).ToArray());
 			});
 		};
 		this.Closing += (_, e) =>
 		{
 			this.preview?.Cancel();
+			this.rendering?.Cancel();
 			if (this.operation is not null)
 			{
 				this.closing = true;
@@ -139,6 +149,8 @@ sealed partial class AnalysisWindow : Window
 		{
 			this.canvas.Clear();
 			this.reference.Clear();
+			this.query?.Cancel();
+			this.debounce.Stop();
 			this.engine?.Dispose();
 			this.catalog?.Dispose();
 			++this.request;
@@ -152,7 +164,7 @@ sealed partial class AnalysisWindow : Window
 	{
 		Text = this.Get<TextBox>("Search").Text?.Trim() ?? "",
 		Group = this.Get<ComboBox>("Group").SelectedItem?.ToString() ?? "全部",
-		Site = this.Get<TextBox>("Site").Text?.Trim(), Compare = this.runId == 0 ? 0 : this.compareId,
+		Compare = this.runId == 0 ? 0 : this.compareId,
 	};
 
 	async Task RunDemoAsync()
@@ -206,6 +218,17 @@ sealed partial class AnalysisWindow : Window
 			this.Get<ProgressBar>("Progress").IsIndeterminate = false;
 			if (this.closing)
 				this.Close();
+			else if (this.queuedInputs.Count > 0)
+			{
+				Dispatcher.UIThread.Post(async () =>
+				{
+					if (this.closing || this.operation is not null)
+						return;
+					var paths = this.queuedInputs.ToArray();
+					this.queuedInputs.Clear();
+					await this.GuardAsync(() => this.ImportAsync(paths));
+				}, DispatcherPriority.Background);
+			}
 		}
 	}
 
@@ -234,30 +257,17 @@ sealed partial class AnalysisWindow : Window
 	{
 		if (this.catalog is null)
 		{
-			var folder = await this.PickFolderAsync("选择保存新项目的位置");
-			if (folder is null)
+			if (paths.Length == 0)
 				return;
-			await this.OpenAsync(Path.Combine(folder, $"CIS-{DateTime.Now:yyyyMMdd-HHmmss}"));
+			await this.OpenAsync(Path.Combine(this.settingsFolder, "Projects", $"CIS-{DateTime.Now:yyyyMMdd-HHmmss-fff}"));
 		}
-		var db = this.catalog!;
 		this.runId = 0;
 		this.compareId = 0;
 		if (this.draft.RecipeId.StartsWith("DEMO_", StringComparison.Ordinal))
 			this.draft = new();
 		this.Message("正在建立索引…");
 		this.ResetFilter();
-		await this.BusyAsync(ct =>
-		{
-			new Library(db).Import(paths, n => Dispatcher.UIThread.Post(() =>
-			{
-				this.Message($"已索引 {n:N0} 个文件");
-				if (n == PageSize)
-					_ = this.RefreshAsync(true);
-			}), ct);
-			return Task.CompletedTask;
-		});
-		await this.LoadRunsAsync();
-		this.Message("索引已更新。选择 RAW 后可在“方案与模板”中确认识别建议。");
+		await this.ScanAsync(paths, false);
 	}
 
 	async Task LoadRunsAsync()
@@ -266,7 +276,7 @@ sealed partial class AnalysisWindow : Window
 			return;
 		this.runs = await Task.Run(db.Runs);
 		this.binding = true;
-		this.SetChoices("Runs", [ "文件索引", ..this.runs.Select(r => r.Display) ], this.runs.ToList().FindIndex(r => r.Id == this.runId) + 1);
+		this.SetChoices("Runs", [ "文件索引", ..this.runs.Select(r => r.State == "已完成" ? $"#{r.Id}  {r.Title}" : r.Display) ], this.runs.ToList().FindIndex(r => r.Id == this.runId) + 1);
 		this.SetChoices("Compare", [ "不比较", ..this.runs.Select(r => $"#{r.Id}  {r.Title}") ], this.runs.ToList().FindIndex(r => r.Id == this.compareId) + 1);
 		this.binding = false;
 		await this.RefreshAsync(true);
@@ -291,11 +301,20 @@ sealed partial class AnalysisWindow : Window
 		}
 		if (name == "Pause")
 		{
+			if (this.scanning && !this.autoRunning)
+			{
+				if (this.scanGate.IsSet)
+					this.scanGate.Reset();
+				else
+					this.scanGate.Set();
+				button.Content = this.scanGate.IsSet ? "暂停" : "继续扫描";
+				return;
+			}
 			this.engine?.TogglePause();
 			button.Content = this.engine?.Paused == true ? "继续" : "暂停";
 			return;
 		}
-		if (this.operation is not null && name is not ("Refresh" or "Prev" or "Next" or "First" or "Fit" or "Gain" or "NextDefect" or "PrevDefect"))
+		if (this.operation is not null && name is not ("Views" or "Reset" or "Fold" or "ToggleFilters" or "ClearRg" or "Below" or "Above" or "Within" or "Missing" or "Full" or "Actual" or "Direct" or "LayerMenu" or "NextImage" or "PrevImage" or "Refresh" or "Prev" or "Next" or "First" or "Fit" or "Gain" or "NextDefect" or "PrevDefect"))
 		{
 			this.Message("请在当前操作结束后再执行此项。");
 			return;
@@ -345,17 +364,55 @@ sealed partial class AnalysisWindow : Window
 			switch (name)
 			{
 				case "Rescan":
-					await this.BusyAsync(token =>
-					{
-						new Library(db).Rescan(null, token);
-						return Task.CompletedTask;
-					});
-					this.runId = this.compareId = 0;
-					await this.LoadRunsAsync();
-					this.Message("增量扫描完成，历史版本仍可查看。");
+					await this.ScanAsync([], false);
 					break;
+				case "Recognize": await this.ConfirmGroupAsync(false); break;
+				case "Reset":
+					this.ResetFilter();
+					await this.RefreshAsync(true);
+					break;
+				case "ToggleFilters":
+					this.filter = this.filter with { Collapsed = !this.filter.Collapsed };
+					this.SyncFilters();
+					break;
+				case "Fold":
+					var pane = this.Get<Grid>("ResultsPane");
+					if (!this.folded)
+						this.facetHeight = pane.RowDefinitions[5].ActualHeight;
+					this.folded = !this.folded;
+					pane.RowDefinitions[5].Height = new(this.folded ? 0 : Math.Max(120, this.facetHeight));
+					this.Get<Grid>("Facets").IsVisible = !this.folded;
+					this.Get<GridSplitter>("FacetSplitter").IsEnabled = !this.folded;
+					button.Content = this.folded ? "分类 ▴" : "分类 ▾";
+					break;
+				case "PickPage": case "PickAll":
+					this.binding = true;
+					this.grid.SelectAll();
+					this.binding = false;
+					var active = this.ActiveFilter;
+					var selectedId = this.runId;
+					var pick = name == "PickPage" ? this.current : await Task.Run(() => db.Query(selectedId, active, 0, -1, false).Rows);
+					this.picked.Clear();
+					this.picked.UnionWith(pick.Select(r => r.Id));
+					this.Get<ComboBox>("Scope").SelectedIndex = 2;
+					this.SelectionInfo();
+					break;
+				case "ClearRg": case "Below": case "Above": case "Within": case "Missing": this.ApplyRatio(name); break;
+				case "Direct": case "Actual": case "LayerMenu": case "PrevImage": case "NextImage": case "SaveBase": case "SaveMarks":
+					await this.ViewActionAsync(name); break;
 				case "Tools": await this.ToolsAsync(); break;
 				case "Views": await this.FiltersAsync(); break;
+				case "SaveView":
+					var view = new DeskDialog("保存当前筛选、排序和列宽", 505, 245);
+					var title = new TextBox { PlaceholderText = "视图名称" };
+					view.Body.Children.Add(title);
+					view.Action("保存", () => view.Close(true), true);
+					if (await view.ShowDialog<bool>(this) && !string.IsNullOrWhiteSpace(title.Text))
+					{
+						db.SaveView(title.Text, this.CaptureFilter());
+						this.Message("已保存，可在“筛选与列”中调出。");
+					}
+					break;
 				case "Settings": await this.EditRecipeAsync(); break;
 				case "Analyze": case "Judge": case "Resume": await this.StartAsync(name); break;
 				case "Export": await this.ExportAsync(); break;
@@ -370,7 +427,10 @@ sealed partial class AnalysisWindow : Window
 					break;
 				case "Layout":
 					this.imageFirst = !this.imageFirst;
-					this.Get<Grid>("Panes").ColumnDefinitions = new(this.imageFirst ? "360,9,*" : "*,9,405");
+					if (this.folded != this.imageFirst)
+						this.Get<Button>("Fold").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+					this.Get<Grid>("Panes").ColumnDefinitions = new(this.imageFirst ? "604,9,*" : "*,9,405");
+					this.Get<TextBlock>("DraftName").IsVisible = !this.imageFirst && this.Bounds.Width > 1320;
 					button.Content = this.imageFirst ? "列表优先" : "图像优先";
 					break;
 				case "Full": await this.OpenFullAsync(); break;
@@ -388,10 +448,14 @@ sealed partial class AnalysisWindow : Window
 
 	async void OnShortcut(object? sender, KeyEventArgs e)
 	{
-		if (e.Key == Key.Enter && (e.Source == this.Get<TextBox>("Search") || e.Source == this.Get<TextBox>("Site")))
+		if (this.canvas.IsFocused && this.HandleViewKey(e))
+			return;
+		if (e.Source is TextBox || this.editors.Values.Any(c => c.IsKeyboardFocusWithin))
+			return;
+		if (this.grid.IsKeyboardFocusWithin && e.Key is Key.Down or Key.Up && ((e.Key == Key.Down && this.grid.SelectedIndex == this.current.Count - 1) || (e.Key == Key.Up && this.grid.SelectedIndex == 0)))
 		{
 			e.Handled = true;
-			await this.GuardAsync(() => this.RefreshAsync(true));
+			await this.GuardAsync(() => this.MoveFileAsync(e.Key == Key.Down ? 1 : -1));
 			return;
 		}
 		if (e.Source is TextBox or ComboBox || e.KeyModifiers.HasFlag(KeyModifiers.Control))
@@ -416,7 +480,10 @@ sealed partial class AnalysisWindow : Window
 		this.preview?.Cancel();
 		this.engine?.Dispose();
 		this.catalog?.Dispose();
+		this.thumbnails.Clear();
 		this.catalog = next;
+		this.preference = next.Preference("viewer/" + Environment.UserName) is { } json
+			? System.Text.Json.JsonSerializer.Deserialize<ViewerPreference>(json)! : ViewerPreference.Defaults;
 		this.engine = new(next);
 		this.Get<Border>("Welcome").IsVisible = false;
 		this.Get<TextBlock>("ProjectPath").Text = path;
@@ -430,6 +497,8 @@ sealed partial class AnalysisWindow : Window
 		await this.LoadRunsAsync();
 		Directory.CreateDirectory(this.settingsFolder);
 		await File.WriteAllTextAsync(Path.Combine(this.settingsFolder, "recent.txt"), path, CancellationToken.None);
+		if (next.Roots().Count > 0)
+			_ = this.GuardAsync(() => this.ScanAsync([], true));
 		this.Message(latest?.State is "已取消" or "中断" ? "上次分析未完成，可点击“恢复”。" : "拖入文件夹或多选文件，原图保持只读。");
 	}
 
@@ -445,15 +514,29 @@ sealed partial class AnalysisWindow : Window
 			return;
 		if (first)
 			this.page = 0;
+		this.query?.Cancel();
+		this.query = new();
+		var token = this.query.Token;
 		var requested = this.request + 1;
 		this.request = requested;
 		var filter = this.ActiveFilter;
 		var id = this.runId;
 		var offset = this.page * PageSize;
-		var previous = (this.grid.SelectedItem as ResultRow)?.Id;
+		var previous = this.selected?.Id;
+		var dist = new Distribution();
+		var identity = id + System.Text.Json.JsonSerializer.Serialize(filter with { Order = null, Sort = "", Then = "", Descending = false, Reference = null, Visible = null, Widths = null, Collapsed = false });
+		if (this.selectionKey != identity)
+		{
+			if (this.picked.Count > 1)
+				this.Message("条件或版本已变化，已清除之前的批量选择。");
+			this.picked.Clear();
+			if (this.Get<ComboBox>("Scope").SelectedIndex == 2 || filter.Narrowed)
+				this.Get<ComboBox>("Scope").SelectedIndex = 1;
+			this.selectionKey = identity;
+		}
 		var data = await Task.Run(() =>
 		{
-			var result = db.Query(id, filter, offset);
+			var result = db.Query(id, filter, offset, facets: dist, ct: token);
 			var rates = string.Join("     ", db.Rates(id).Select(g =>
 			{
 				var judged = g.Pass + g.Fail;
@@ -461,17 +544,42 @@ sealed partial class AnalysisWindow : Window
 				var scene = g.Scene switch { "flat" => "亮场", "dark" => "暗场", "unknown" => "未指定", _ => "" };
 				return g.Expected == 0 ? $"{g.Type} {scene}  {g.Total} 项 · 不判退" : $"{g.Type} {scene}   通过 {rate}   覆盖 {judged}/{g.Expected}";
 			}));
+			if (id == 0 && !token.IsCancellationRequested)
+			{
+				var stats = db.ScanStatus();
+				rates = $"已发现 {stats.Total:N0}    ·    已确认 {stats.Ready:N0}    ·    待确认 {stats.Pending:N0}    ·    异常 {stats.Invalid:N0}";
+			}
 			return (result.Rows, result.Count, rates);
-		});
-		if (requested != this.request)
+		}).ContinueWith(t => t.IsCanceled || token.IsCancellationRequested ? default : t.GetAwaiter().GetResult(), TaskScheduler.Default);
+		if (requested != this.request || token.IsCancellationRequested || data.Rows is null)
 			return;
 		this.count = data.Count;
 		this.current = data.Rows;
+		this.filter = filter;
+		this.distribution = dist;
+		this.binding = true;
 		this.grid.ItemsSource = data.Rows;
-		this.grid.SelectedItem = data.Rows.FirstOrDefault(r => r.Id == previous) ?? data.Rows.FirstOrDefault();
-		this.Get<TextBlock>("Count").Text = $"{data.Count:N0} 项";
-		this.Get<TextBlock>("Rates").Text = data.rates.Length == 0 ? "文件索引   ·   RAW 模板确认后才能测量，普通图像默认只统计。" : data.rates;
+		var target = this.selectOnPage == 0 ? data.Rows.FirstOrDefault() : this.selectOnPage == 1 ? data.Rows.LastOrDefault()
+			: data.Rows.FirstOrDefault(r => r.Id == previous) ?? data.Rows.FirstOrDefault(r => this.picked.Contains(r.Id)) ?? data.Rows.FirstOrDefault();
+		this.selectOnPage = -1;
+		this.grid.SelectedItem = target;
+		foreach (var r in data.Rows.Where(r => this.picked.Contains(r.Id) && r != target))
+			this.grid.SelectedItems.Add(r);
+		if (target is not null)
+			this.grid.ScrollIntoView(target, this.grid.Columns[0]);
+		this.binding = false;
+		this.SelectionInfo();
+		this.SyncFilters();
+		this.Get<TextBlock>("EmptyList").IsVisible = data.Rows.Count == 0;
+		if (target is null || this.selected?.Id != target.Id || this.selected.RunId != target.RunId || this.selected.Revision != target.Revision
+			|| this.selected.Issue != target.Issue || this.selected.Compared != target.Compared || this.selected.Status != target.Status || this.selected.Template != target.Template || this.selected.Label != target.Label || this.previewCompare != filter.Compare || target.RunId == 0)
+			_ = this.PreviewAsync(target);
+		else
+			this.selected = target;
+		this.Get<TextBlock>("Count").Text = $"{data.Count:N0} / {dist.Total:N0}";
+		this.Get<TextBlock>("Rates").Text = data.rates;
 		this.Get<TextBlock>("DraftName").Text = "草稿  " + this.draft.RecipeId;
+		this.Get<TextBlock>("DraftName").IsVisible = !this.imageFirst && this.Bounds.Width > 1320;
 		this.Get<TextBlock>("Page").Text = $"{this.page + 1} / {Math.Max(1, (this.count + PageSize - 1) / PageSize)}";
 		this.Get<Button>("Resume").IsEnabled = this.runs.Any(r => r.Id == id && (r.State is "已取消" or "中断"));
 		this.Get<Button>("Judge").IsEnabled = id > 0;
@@ -480,11 +588,14 @@ sealed partial class AnalysisWindow : Window
 
 	void ResetFilter()
 	{
-		this.filter = new();
+		this.debounce.Stop();
+		this.pendingEdit = null;
+		this.filter = new(Order: this.filter.Order, Collapsed: this.filter.Collapsed, Reference: this.filter.Reference);
 		this.binding = true;
 		this.Get<TextBox>("Search").Text = "";
 		this.Get<TextBox>("Site").Text = "";
 		this.Get<ComboBox>("Group").SelectedIndex = 0;
+		this.SyncFilters(true);
 		this.binding = false;
 	}
 

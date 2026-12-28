@@ -35,7 +35,7 @@ sealed partial class AnalysisWindow
 	bool loading;
 	double gain = 1;
 	int redraw;
-	Session? fullSession;
+	IReadOnlyList<Defect> visibleObjects = [];
 
 	static string ObjectText(Defect d) => d.Kind switch
 	{
@@ -44,15 +44,6 @@ sealed partial class AnalysisWindow
 		"cluster" => $"簇 #{d.Cluster}   ({d.X},{d.Y})   {d.Count} px   {d.Width}×{d.Height}",
 		_ => $"{d.Phase}  ({d.X},{d.Y})   Δ {d.Delta:+0.##;-0.##;0}   {d.Reason} {(d.Removed ? "· 剔线" : d.Cluster > 0 ? $"· 簇 {d.Cluster}" : "")}",
 	};
-
-	static RawImageDetection.Candidate ToCandidate(Layout input) =>
-		new(input.Width, input.Height, input.RowStrideBytes, input.Bits, input.Format switch
-		{
-			"RAW8" => "Bayer_Pattern_8",
-			"RAW16" => input.LeftAligned ? "Bayer_Pattern_16_MSB" : "Bayer_Pattern_16",
-			_ => $"Bayer_Pattern_{input.Bits}_MIPI",
-		}, input.Format.StartsWith("MIPI", StringComparison.Ordinal) || input.BigEndian ? ByteOrdering.BigEndian : ByteOrdering.LittleEndian,
-			Enum.Parse<BayerPattern>(input.CfaAtFileOrigin + "_2x2"));
 
 	void SetupPreview()
 	{
@@ -69,12 +60,7 @@ sealed partial class AnalysisWindow
 		this.canvas.ViewChanged += () => this.reference.Sync(this.canvas);
 		this.reference.ViewChanged += () => this.canvas.Sync(this.reference);
 		this.reference.Located += this.ShowPixel;
-		this.Get<CheckBox>("Marks").IsCheckedChanged += (_, _) =>
-		{
-			this.canvas.HideMarks = this.reference.HideMarks = this.Get<CheckBox>("Marks").IsChecked != true;
-			this.canvas.InvalidateVisual();
-			this.reference.InvalidateVisual();
-		};
+		this.SetupViewer();
 		this.Get<CheckBox>("Dual").IsCheckedChanged += (_, _) => this.UpdateDual();
 		this.Get<ComboBox>("Plane").SelectionChanged += async (_, _) =>
 		{
@@ -161,6 +147,8 @@ sealed partial class AnalysisWindow
 		if (this.Get<TabControl>("Details").SelectedIndex != 5 || this.canvas.Data is not { } frame || this.displayedRecipe is not { } recipe)
 			return;
 		var result = this.result;
+		if (frame.Raw && frame.Gray)
+			return;
 		if (this.profiles is null)
 		{
 			var token = this.preview!.Token;
@@ -200,9 +188,15 @@ sealed partial class AnalysisWindow
 	{
 		// Nested awaits may finish in a different order than the selection changes.
 		this.preview?.Cancel();
+		this.rendering?.Cancel();
 		var stop = new CancellationTokenSource();
 		this.preview = stop;
 		var ct = stop.Token;
+		this.defectEntry = mode >= 0 || row?.Id == this.selected?.Id && this.defectEntry;
+		this.direct = false;
+		this.previewCompare = this.compareId;
+		this.displayed = null;
+		this.visibleObjects = [];
 		this.selected = row;
 		this.result = this.baseline = null;
 		this.UpdateHeatmap();
@@ -214,6 +208,7 @@ sealed partial class AnalysisWindow
 		this.displayedRecipe = null;
 		this.canvas.Clear();
 		this.reference.Clear();
+		this.ReleaseKeys();
 		this.frameIndex = index;
 		this.loading = true;
 		this.Get<TextBlock>("FileName").Text = row?.Name ?? "图像复核";
@@ -226,6 +221,7 @@ sealed partial class AnalysisWindow
 		this.Get<ListBox>("Defects").ItemsSource = null;
 		this.Get<ListBox>("Changes").ItemsSource = null;
 		this.objects = [];
+		this.Get<Button>("NextDefect").Content = "下一处";
 		this.differences = [];
 		this.SetChoices("Frames", []);
 		this.loading = false;
@@ -261,7 +257,8 @@ sealed partial class AnalysisWindow
 				var a = old is null ? null : db.Load(old.Key);
 				var changes = measured is not null && a is not null && !measured.Metrics.SummaryOnly && !a.Metrics.SummaryOnly
 					? Difference.Compare(a.Details, measured.Details).OrderBy(c => c.Change == "仍存在").ToArray() : [];
-				return (plan, frames, measured, a, changes);
+				var reviews = db.Reviews(row.Id).Where(r => r.Revision == row.Revision && r.FrameIndex == index && r.RunId == row.RunId).ToArray();
+				return (plan, frames, measured, a, changes, reviews);
 			}, ct);
 			ct.ThrowIfCancellationRequested();
 			this.frameIndex = index;
@@ -270,7 +267,8 @@ sealed partial class AnalysisWindow
 			this.baseline = history.a;
 			this.differences = history.changes;
 			this.loading = true;
-			this.SetChoices("Frames", history.frames.Count == 0 ? [ "预览 · 未测量" ] :
+			this.SetChoices("Frames", history.frames.Count == 0 ? Enumerable.Range(1, row.Raw && history.plan.Input is { } input && input.Fits(row.Bytes)
+				? input.ResolveFrames(row.Bytes) : 1).Select(n => $"帧 {n} · 未测量").ToArray() :
 				history.frames.Select(f => $"帧 {f.Index + 1} / {history.frames.Count}   {f.Verdict.Status}").ToArray(), index);
 			this.Get<ComboBox>("Kinds").SelectedIndex = mode >= 0 ? mode : Math.Max(0, group);
 			this.Get<ListBox>("Changes").ItemsSource = this.differences.Select(c => $"{c.Change}  {ObjectText(c.Object)}  {c.MatchingClusters}").ToArray();
@@ -300,22 +298,36 @@ sealed partial class AnalysisWindow
 				return;
 			}
 			this.loading = true;
-			this.SetChoices("Plane", row.Raw ? [ "原图", "R", "Gr", "Gb", "B" ] : [ "原图", "R", "G", "B" ]);
+			this.SetChoices("Plane", frame.Gray ? [ "原图" ] : row.Raw ? [ "原图", "R", "Gr", "Gb", "B" ] : [ "原图", "R", "G", "B" ]);
 			this.loading = false;
-			var pixels = await Task.Run(() => PreviewPixels.Bgra(frame, 1, -1, this.gain, true, ct), ct);
+			var pixels = await Task.Run(() => this.RenderPixels(frame, -1, ct), ct);
 			ct.ThrowIfCancellationRequested();
 			hint.IsVisible = false;
-			this.canvas.Display(frame, pixels, 1, history.measured?.Details ?? []);
+			this.displayed = pixels;
+			var overlay = new List<Defect>(history.measured?.Details ?? []);
+			foreach (var region in history.measured?.Regions ?? [])
+				overlay.Add(new("roi", region.Rect.X, region.Rect.Y, region.Rect.Width, region.Rect.Height, 0, Reason: region.Name));
+			foreach (var review in history.reviews)
+				overlay.Add(new("review", review.X, review.Y, 1, 1, 0, Reason: review.Note));
+			foreach (var change in history.changes.Where(c => c.Change != "仍存在"))
+				overlay.Add(change.Object with { Kind = "change" });
+			this.visibleObjects = overlay;
+			this.canvas.Display(frame, pixels, 1, overlay);
 			if (history.a is not null)
 				this.reference.Display(frame, pixels, 1, history.a.Details);
 			this.UpdateDual();
+			this.UpdateMarks();
 			this.canvas.Locate(frame.Width / 2, frame.Height / 2);
+			if (this.full)
+				this.canvas.Focus();
 			await this.UpdatePlotAsync();
 			ct.ThrowIfCancellationRequested();
 			if (mode >= 0 && this.objects.Count > 0)
 			{
 				this.Get<TabControl>("Details").SelectedIndex = 1;
 				this.Get<ListBox>("Defects").SelectedIndex = 0;
+				if (this.canvas.HideMarks)
+					this.Message("已定位，按 M 显示标注。");
 			}
 		}
 		catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -385,6 +397,9 @@ sealed partial class AnalysisWindow
 		var y = d.Y + d.Height / 2;
 		this.canvas.Locate(x, y, Math.Max(d.Width, d.Height));
 		this.Get<TextBlock>("PixelInfo").Text = ObjectText(d) + "   " + this.Get<TextBlock>("PixelInfo").Text;
+		var pos = this.Get<ListBox>("Defects").SelectedIndex;
+		if (pos >= 0)
+			this.Get<Button>("NextDefect").Content = $"下一处 {pos + 1}/{this.objects.Count}";
 	}
 
 	void Navigate(int step)
@@ -403,7 +418,9 @@ sealed partial class AnalysisWindow
 			return;
 		var v = f.Value(y * f.Width + x);
 		var info = $"({x}, {y})   ";
-		if (f.Layout is { } l)
+		if (f.Raw && f.Gray)
+			info += $"DN {v}  ·  CFA 未确认";
+		else if (f.Layout is { } l)
 		{
 			var phase = f.Phase(x, y);
 			var value = v - l.BlackLevelDn[phase];
@@ -419,6 +436,12 @@ sealed partial class AnalysisWindow
 		var hit = this.result?.Details.FirstOrDefault(d => d.Kind == "point" && d.X == x && d.Y == y);
 		if (hit is not null)
 			info += $"   M {hit.Reference:0.##}  Δ {hit.Delta:+0.##;-0.##;0}  阈值 {hit.Threshold:+0.##;-0.##;0}";
+		if (this.displayed is { } pixels)
+		{
+			var (u,vv) = f.Display(x,y);
+			var k = (vv * f.DisplayWidth + u) * 4;
+			info += $"    显示 RGB {pixels[k+2]},{pixels[k+1]},{pixels[k]}";
+		}
 		this.Get<TextBlock>("PixelInfo").Text = info;
 		var s = new StringBuilder();
 		var digits = f.Bits > 12 ? 5 : 4;
@@ -444,55 +467,26 @@ sealed partial class AnalysisWindow
 		++this.redraw;
 		var id = this.redraw;
 		var plane = this.Get<ComboBox>("Plane").SelectedIndex - 1;
-		var pixels = await Task.Run(() => PreviewPixels.Bgra(f, 1, plane, this.gain, true, CancellationToken.None));
+		this.rendering?.Cancel();
+		this.rendering = new();
+		var token = this.rendering.Token;
+		byte[] pixels;
+		try
+		{
+			pixels = await Task.Run(() => this.RenderPixels(f, plane, token), token);
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			return;
+		}
 		if (this.canvas.Data != f || this.redraw != id)
 			return;
-		this.canvas.Display(f, pixels, 1, this.result?.Details ?? []);
+		this.displayed = pixels;
+		this.canvas.Display(f, pixels, 1, this.visibleObjects);
 		if (this.baseline is not null)
 			this.reference.Display(f, pixels, 1, this.baseline.Details);
-	}
-
-	async Task OpenFullAsync()
-	{
-		if (this.selected is not { } row || this.canvas.Data is not { } data)
-		{
-			this.Message("请先确认模板，等待图像加载完成。");
-			return;
-		}
-		var layout = data.Layout;
-		var index = this.frameIndex;
-		if (this.workspace is not null && (layout is null || layout.FileTrailerBytes == 0
-			&& !(layout.Format == "MIPI_RAW10" && layout.Height % 4 != 0)
-			&& !(layout.Format == "MIPI_RAW12" && layout.Height % 2 != 0)))
-		{
-			if (this.fullSession is null || !this.workspace.Sessions.Contains(this.fullSession))
-				this.fullSession = this.workspace.CreateAndAttachSession();
-			var session = this.fullSession;
-			this.workspace.ActivatedSession = session;
-			await session.OpenSourceFiles(new Session.SourceFilesParam { FileNames = [ row.PathName ] });
-			if (layout is not null)
-			{
-				session.ApplyRawLayout(ToCandidate(layout));
-				session.DataOffset = layout.FileHeaderBytes;
-				session.FramePaddingSize = layout.FrameGapBytes;
-				session.FrameNumber = index + 1;
-			}
-			this.workspace.Window?.Activate();
-			return;
-		}
-
-		// Standalone and non-aligned sources use the verified native frame as the full-size review surface.
-		var large = new FrameCanvas();
-		var text = new TextBlock { Foreground = Brushes.White, Margin = new(12), Text = "滚轮缩放 · 拖动平移 · 点击像素查看原生码值" };
-		var pane = new DockPanel { Background = Brush.Parse("#111D2A") };
-		DockPanel.SetDock(text, Dock.Bottom);
-		pane.Children.Add(text);
-		pane.Children.Add(large);
-		var window = new Window { Title = row.PathName, Content = pane, Width = 1150, Height = 790, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-		large.Located += (x, y) => text.Text = $"({x},{y})   {data.Value(y * data.Width + x):0.###}   {(data.Raw ? "DN" : "Y′")}";
-		large.Display(data, PreviewPixels.Bgra(data, 1, -1, this.gain, true, CancellationToken.None), 1, this.canvas.Details);
-		window.Closed += (_, _) => large.Clear();
-		window.Show(this);
+		this.ShowPixel(this.canvas.X, this.canvas.Y);
+		this.UpdateInfo();
 	}
 
 	async Task ReviewAsync()

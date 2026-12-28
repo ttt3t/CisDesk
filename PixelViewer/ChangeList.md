@@ -12,6 +12,7 @@
     + `YUV422 (10-bit, MIPI)`
 + Added support for estimating dimensions, effective bits, byte ordering and packing when opening headerless RAW files.
 + Added a local workspace for batch RAW, JPEG and PNG measurements, defect review and comparison of recipe versions.
++ Added column filters, mixed-folder recognition and independent overlay, color and demosaicing controls to CIS Desk.
 + Added support for specifying black and white levels of `L16` format.
 + Added support for specifying insets of each edge of image.
 + Added support for color pre-correction of RGB and ARGB formats.

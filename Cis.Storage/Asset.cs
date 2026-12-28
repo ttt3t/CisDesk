@@ -28,11 +28,12 @@ public class Asset
 	{
 		if (!this.Raw)
 			return draft;
-		var scene = this.Scene ?? draft.Scene;
+		var scene = this.Scene switch { "other" => "unknown", null => draft.Scene, _ => this.Scene };
 		return draft with
 		{
 			Input = this.Template is null ? draft.Input : System.Text.Json.JsonSerializer.Deserialize<Layout>(this.Template, Recipe.Json),
 			Scene = scene,
+			Limits = this.Scene == "other" ? new() : draft.Limits,
 		};
 	}
 }

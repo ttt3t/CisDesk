@@ -27,7 +27,7 @@ if (!$SkipTests) {
     dotnet Cis.UiTests/bin/Release/net11.0/win-x64/Cis.UiTests.dll Packages/qa
     if ($LASTEXITCODE) { throw 'Offline workspace UI checks failed.' }
 }
-dotnet publish Cis.Desktop/CisDesk.csproj @common --self-contained true -p:PublishTrimmed=false -p:CopyOutputSymbolsToPublishDirectory=false -o $target
+dotnet publish Cis.Desktop/CisDesk.csproj @common --self-contained true -p:PublishTrimmed=false -p:CopyOutputSymbolsToPublishDirectory=false -p:DebugType=None -p:DebugSymbols=false -p:PathMap="$PSScriptRoot=/_/CisDesk" -o $target
 if ($LASTEXITCODE) { throw 'Publishing failed. Close the running application before rebuilding.' }
 Copy-Item -LiteralPath 'LICENSE.md', 'CIS-Guide.md', 'CIS-Validation.md' -Destination $target
 Write-Output (Resolve-Path -LiteralPath "$target\CisDesk.exe").Path

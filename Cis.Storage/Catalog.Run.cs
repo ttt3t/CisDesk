@@ -38,8 +38,8 @@ public sealed partial class Catalog
 				}
 				db.Execute("""
 					INSERT INTO RunItem(RunId,AssetId,Revision,PlanId,Expected,Meta)
-					VALUES(@runId,@Id,@Revision,@planId,@Expected,@Meta)
-					""", new { runId, member.Id, member.Revision, planId = plan.Id, plan.Expected, member.Meta }, tx);
+					VALUES(@runId,@Id,@Revision,@planId,@Expected,json_set(@Meta,'$.layoutSource',@layout,'$.sceneSource',@source,'$.rule',@rule,'$.subtype',@scene))
+					""", new { runId, member.Id, member.Revision, planId = plan.Id, plan.Expected, member.Meta, layout = member.LayoutSource, source = member.SceneSource, rule = member.RuleName, scene = member.Scene }, tx);
 			}
 		});
 		return runId;
@@ -69,10 +69,29 @@ public sealed partial class Catalog
 		});
 	}
 
+	// Immutable completed runs have a narrow projection for facet counts and sorting.
+	static void IndexRun(SqliteConnection db, SqliteTransaction tx, long runId)
+	{
+		db.Execute("""
+			INSERT OR REPLACE INTO Browse SELECT i.RunId,i.AssetId,
+				CASE WHEN i.Width IS NULL OR i.Height IS NULL THEN '待确认' ELSE i.Width||'×'||i.Height END,
+				CASE WHEN a.Type<>'RAW' OR json_extract(i.Meta,'$.subtype')='other' THEN '其他'
+					WHEN json_extract(p.Json,'$.scene')='dark' THEN 'Dark' WHEN json_extract(p.Json,'$.scene')='flat' THEN 'Light' ELSE '待确认' END,
+				suffix(a.RelativePath),a.Type,i.Width,i.Height,i.Bits,i.Frames,i.Status,
+				iif(a.Type='RAW',i.Bad,NULL),iif(a.Type='RAW',i.Rows,NULL),iif(a.Type='RAW',i.Columns,NULL),
+				i.Lines,i.Isolated,i.Clusters,i.MaxArea,
+				CASE WHEN i.Status IN ('PASS','FAIL','仅统计') AND a.Type='RAW' AND json_extract(p.Json,'$.scene')='flat' THEN i.Rg END,
+				i.Bg,i.GrGb,i.Mean,i.Sdv
+			FROM RunItem i JOIN Asset a ON a.Id=i.AssetId JOIN RecipeSnapshot p ON p.Id=i.PlanId WHERE i.RunId=@runId
+			""", new { runId }, tx);
+	}
+
 	public void End(long runId, string state)
 	{
 		this.Write((db, tx) =>
 		{
+			if (state == "已完成")
+				IndexRun(db, tx, runId);
 			db.Execute("UPDATE Run SET State=@state WHERE Id=@runId", new { runId, state }, tx);
 			db.Execute("""
 				UPDATE RunItem SET Status=@state WHERE RunId=@runId AND Status IN ('排队','运行中')
@@ -132,6 +151,7 @@ public sealed partial class Catalog
 					throw new InvalidDataException("历史帧记录不完整");
 				Summarize(db, tx, runId, item.Id, frames);
 			}
+			IndexRun(db, tx, runId);
 			db.Execute("UPDATE Run SET State='已完成' WHERE Id=@runId", new { runId }, tx);
 		});
 		return runId;
@@ -141,6 +161,7 @@ public sealed partial class Catalog
 	{
 		this.Write((db, tx) =>
 		{
+			db.Execute("DELETE FROM Browse WHERE RunId=@runId", new { runId }, tx);
 			db.Execute("UPDATE Run SET State='运行中' WHERE Id=@runId", new { runId }, tx);
 			db.Execute("UPDATE RunItem SET Status='排队', Reason='' WHERE RunId=@runId AND Status IN ('中断','已取消','运行中')", new { runId }, tx);
 		});

@@ -8,6 +8,7 @@ using global::Cis.Core;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Globalization;
 
 namespace Carina.PixelViewer.Cis;
 
@@ -31,6 +32,17 @@ sealed class FrameCanvas : Control
 	internal event Action? ViewChanged;
 	internal Frame? Data { get; private set; }
 	internal IReadOnlyList<Defect> Details { get; set; } = [];
+	internal HashSet<string> Layers { get; set; } = [];
+	internal double PhysicalScale => this.Scale * (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
+	internal byte[]? Buffer { get; private set; }
+
+	internal void OneToOne()
+	{
+		this.zoom /= this.PhysicalScale;
+		this.InvalidateVisual();
+		this.ViewChanged?.Invoke();
+	}
+
 	internal bool HideMarks { get; set; }
 	internal bool HideImage { get; set; }
 	internal int X { get; private set; }
@@ -39,17 +51,11 @@ sealed class FrameCanvas : Control
 	// Fit with a small gutter, then apply the user's zoom around the selected file pixel.
 	double Scale => this.Data is { } f ? this.zoom * Math.Max(.00001, Math.Min(this.Bounds.Width / f.DisplayWidth, this.Bounds.Height / f.DisplayHeight)) : 1;
 
-	Point ToView(int x, int y)
-	{
-		var (u, v) = this.Data!.Display(x, y);
-		return new((u + .5 - this.center!.Value.X) * this.Scale + this.Bounds.Width / 2,
-			(v + .5 - this.center.Value.Y) * this.Scale + this.Bounds.Height / 2);
-	}
-
 	internal void Clear()
 	{
 		this.bitmap?.Dispose();
 		this.bitmap = null;
+		this.Buffer = null;
 		this.Data = null;
 		this.Details = [];
 		this.center = null;
@@ -65,6 +71,8 @@ sealed class FrameCanvas : Control
 		this.Details = details;
 		var w = (data.DisplayWidth + step - 1) / step;
 		var h = (data.DisplayHeight + step - 1) / step;
+		this.Buffer = pixels;
+		RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.None);
 		this.bitmap = new(new(w, h), new(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
 		using (var buffer = this.bitmap.Lock())
 		{
@@ -130,6 +138,7 @@ sealed class FrameCanvas : Control
 	{
 		if (this.Data is not { } f || this.center is not { } center)
 			return;
+		this.Focus();
 		var p = e.GetPosition(this);
 		var u = (int)Math.Floor(center.X + (p.X - this.Bounds.Width / 2) / this.Scale);
 		var v = (int)Math.Floor(center.Y + (p.Y - this.Bounds.Height / 2) / this.Scale);
@@ -152,31 +161,60 @@ sealed class FrameCanvas : Control
 			return;
 		var offset = e.GetPosition(this) - new Point(this.Bounds.Width / 2, this.Bounds.Height / 2);
 		var previous = this.Scale;
-		this.zoom = Math.Clamp(this.zoom * Math.Pow(1.25, e.Delta.Y), 1, 2048);
+		this.zoom = Math.Clamp(this.zoom * Math.Pow(1.25, e.Delta.Y), .001, 4096);
 		this.center = center + offset * (1 / previous - 1 / this.Scale);
 		this.InvalidateVisual();
 		this.ViewChanged?.Invoke();
 		e.Handled = true;
 	}
 
-	public override void Render(DrawingContext context)
+	internal void Export(string fileName, bool annotations)
 	{
-		var bounds = new Rect(this.Bounds.Size);
+		if (this.Data is not { } frame)
+			return;
+		using var target = new RenderTargetBitmap(new(frame.DisplayWidth, frame.DisplayHeight), new(96,96));
+		using (var context = target.CreateDrawingContext())
+			this.Draw(context, new Rect(0,0,frame.DisplayWidth,frame.DisplayHeight), 1, new Point(frame.DisplayWidth / 2d, frame.DisplayHeight / 2d), annotations);
+		target.Save(fileName, PngBitmapEncoderOptions.Default);
+	}
+
+	public override void Render(DrawingContext context) =>
+		this.Draw(context, new Rect(this.Bounds.Size), this.Scale, this.center, !this.HideMarks);
+
+	void Draw(DrawingContext context, Rect bounds, double s, Point? origin, bool annotations)
+	{
 		context.FillRectangle(Brushes.Transparent, bounds);
-		if (this.Data is not { } f || this.bitmap is null || this.center is not { } center)
+		if (this.Data is not { } f || this.bitmap is null || origin is not { } center)
 			return;
 		using var clip = context.PushClip(bounds);
-		var s = this.Scale;
+		Point Project(int x, int y)
+		{
+			var (u,v) = f.Display(x,y);
+			return new((u + .5 - center.X) * s + bounds.Width / 2, (v + .5 - center.Y) * s + bounds.Height / 2);
+		}
 		if (!this.HideImage)
 			context.DrawImage(this.bitmap, new Rect(bounds.Width / 2 - center.X * s, bounds.Height / 2 - center.Y * s,
 				f.DisplayWidth * s, f.DisplayHeight * s));
-		if (!this.HideMarks)
+		if (!annotations)
+			return;
+		if (this.Layers.Count > 0)
 		{
 			foreach (var d in this.Details)
 			{
 				if (d.Removed)
 					continue;
-				var a = this.ToView(d.X, d.Y);
+				var kind = d.Kind == "point" ? d.Bright == 0 ? "暗点" : "亮点" : d.Kind switch
+				{
+					"row" => "坏行", "column" => "坏列", "cluster" => "簇框", "roi" => "ROI", "review" => "人工", _ => "差异",
+				};
+				if (!this.Layers.Contains(kind))
+					continue;
+				var a = Project(d.X, d.Y);
+				if (d.Kind is "review" or "change")
+				{
+					context.DrawEllipse(null, d.Kind == "review" ? cluster : dark, a, 8, 8);
+					continue;
+				}
 				if (d.Kind == "point")
 				{
 					if (!bounds.Contains(a))
@@ -191,16 +229,21 @@ sealed class FrameCanvas : Control
 					}
 					continue;
 				}
-				var b = this.ToView(d.X + d.Width - 1, d.Y + d.Height - 1);
-				if (d.Kind == "cluster")
-					context.DrawRectangle(null, cluster, new Rect(a, b).Normalize().Inflate(Math.Max(3, s / 2)));
+				var b = Project(d.X + d.Width - 1, d.Y + d.Height - 1);
+				if (d.Kind is "cluster" or "roi")
+				{
+					context.DrawRectangle(null, d.Kind == "roi" ? dark : cluster, new Rect(a, b).Normalize().Inflate(Math.Max(3, s / 2)));
+					if (this.Layers.Contains("编号"))
+						context.DrawText(new FormattedText(d.Kind == "roi" ? d.Reason : $"#{d.Cluster}", CultureInfo.CurrentCulture,
+							FlowDirection.LeftToRight, Typeface.Default, 12, Brushes.White), a);
+				}
 				else
 					context.DrawLine(line, a, b);
 			}
 		}
-		if (this.selected is { } p)
+		if (this.Layers.Contains("选中框") && this.selected is { } p)
 		{
-			var c = this.ToView((int)p.X, (int)p.Y);
+			var c = Project((int)p.X, (int)p.Y);
 			context.DrawEllipse(null, cursor, c, 10, 10);
 		}
 	}

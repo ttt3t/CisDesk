@@ -39,7 +39,7 @@ public static class Exporter
 			output.WriteLine(header);
 			return output;
 		}
-		using (var summary = Open("summary.csv", "asset_id,revision,run_id,root,relative_path,sha256,type,sample_id,lot,wafer,die_x,die_y,site,scene,width,height,bits,frames,status,reason,raw_candidates,raw_removed,raw_bad,raw_bright,raw_dark,raw_isolated,raw_rows,raw_columns,raw_lines,raw_clusters,max_area,image_points,image_horizontal,image_vertical,mean,sdv,rg,bg,gr_gb,saturation,review,reviewer,note,source_status,metadata"))
+		using (var summary = Open("summary.csv", "asset_id,revision,run_id,root,relative_path,sha256,type,sample_id,lot,wafer,die_x,die_y,site,scene,width,height,bits,frames,status,reason,raw_candidates,raw_removed,raw_bad,raw_bright,raw_dark,raw_isolated,raw_rows,raw_columns,raw_lines,raw_clusters,max_area,image_points,image_horizontal,image_vertical,mean,sdv,rg,bg,gr_gb,saturation,review,reviewer,note,source_status,metadata,scene_status,extension,detected_format,ratio_rg,ratio_rg_status,ratio_rg_roi,ratio_rg_frame,source_hbin,source_sbin"))
 		using (var frames = Open("frames.csv", "asset_id,revision,frame_index,width,height,bits,orientation,space,total,masked,detectable,candidates,removed,bad,isolated,bright,dark,rows,columns,lines,clusters,max_area,mean,sdv,rg,bg,gr_gb,saturation,verdict,reason,measurement_key,summary_only"))
 		using (var points = Open("defects.csv", "asset_id,revision,frame_index,domain,kind,x,y,width,height,area_or_hits,valid,longest,bright,phase,dn,corrected,reference,delta,threshold,removed,cluster_id,center_x,center_y,reason"))
 		using (var areas = Open("roi.csv", "asset_id,revision,frame_index,roi,x,y,w,h,channel,n,mean,sdv,min,max,black,saturated,spatial_snr,rg,bg,gr_gb,center_over_rg,center_over_bg,unit"))
@@ -56,7 +56,8 @@ public static class Exporter
 					r.Raw ? r.Candidates : null, r.Raw ? r.Removed : null, r.RawBad, r.Raw ? r.Bright : null, r.Raw ? r.Dark : null,
 					r.Raw ? r.Isolated : null, r.RawRows, r.RawColumns, r.Raw ? r.Lines : null, r.Raw ? r.Clusters : null,
 					r.Raw ? r.MaxArea : null, r.ImageBad, r.Horizontal, r.Vertical, r.Mean, r.Sdv, r.Rg, r.Bg, r.GrGb,
-					r.Saturation, r.Label, r.Reviewer, r.Note, r.Issue, r.Meta);
+					r.Saturation, r.Label, r.Reviewer, r.Note, r.Issue, r.Meta, r.SceneGroup == "待确认" ? "待确认" : "已确认", r.Extension, r.DetectedFormat,
+					r.Rg, r.RatioStatus, r.Raw ? "All" : "", r.Raw ? r.RatioFrame : "", r.HBin, r.SBin);
 				if (r.State is not ("PASS" or "FAIL" or "仅统计"))
 					Row(errors, r.Id, r.RelativePath, r.State, r.Reason);
 				foreach (var review in catalog.Reviews(r.Id))
@@ -114,7 +115,7 @@ public static class Exporter
 		// include normalized per-file plans and the exact source identities used in this export
 		var manifest = new
 		{
-			software = "CIS Desk 1.0 / PixelViewer 5308951", decoder = "Magick.NET Q16 15.1.2",
+			software = "CIS Desk 1.1 / PixelViewer 5308951", decoder = "Magick.NET Q16 15.1.2",
 			run.Id, run.Parent, run.Created, run.Title, filter, excel, recipe = Recipe.Parse(run.Json),
 			coordinates = "File pixel origin top left. x, y, frame_index zero based. Rectangles exclude right and bottom.",
 			counts = "Bad includes clustered pixels. Lines count rows plus columns in a single frame. Null means unavailable.",

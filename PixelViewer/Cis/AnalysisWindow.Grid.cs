@@ -2,7 +2,18 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.VisualTree;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using global::Cis.Batch;
+using global::Cis.Codecs;
+using global::Cis.Core;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Collections.Generic;
 using global::Cis.Storage;
 using System;
 using System.Globalization;
@@ -13,6 +24,76 @@ namespace Carina.PixelViewer.Cis;
 
 sealed partial class AnalysisWindow
 {
+	readonly SemaphoreSlim thumbSlot = new(1);
+	readonly Dictionary<(long Revision, string? Profile), (byte[] Bytes, int W, int H)> thumbnails = [];
+
+	// Thumbnails are disposable view-only copies. Never use their pixels for measurement or full-size review.
+	Control FileCell(ResultRow row, TextBlock label)
+	{
+		if (row.Width is null || row.Issue != "" || row.Raw && row.Template is null && row.Plan is null)
+			return label;
+		var image = new Image { Width = 30, Height = 27, Margin = new(5,0,0,0), Stretch = Stretch.Uniform };
+		var panel = new DockPanel();
+		DockPanel.SetDock(image, Dock.Left);
+		panel.Children.Add(image);
+		panel.Children.Add(label);
+		CancellationTokenSource? pending = null;
+		image.DetachedFromVisualTree += (_, _) =>
+		{
+			pending?.Cancel();
+			(image.Source as IDisposable)?.Dispose();
+			image.Source = null;
+		};
+		image.AttachedToVisualTree += async (_, _) =>
+		{
+			pending = new();
+			var ct = pending.Token;
+			var identity = (row.Revision, row.Plan ?? row.Template);
+			var db = this.catalog;
+			try
+			{
+				if (!this.thumbnails.TryGetValue(identity, out var thumbnail))
+				{
+					await Task.Delay(180, ct);
+					await this.thumbSlot.WaitAsync(ct);
+					try
+					{
+						thumbnail = await Task.Run(() =>
+						{
+							var recipe = row.Plan is null ? row.Resolve(new Recipe()) : Recipe.Parse(row.Plan);
+							var frame = BatchEngine.Preview(row, recipe, 0, ct);
+							var step = Math.Max(1, (Math.Max(frame.Width, frame.Height) + 47) / 48);
+							return (PreviewPixels.Bgra(frame, step, -1, 1, true, ct), (frame.DisplayWidth + step - 1) / step,
+								(frame.DisplayHeight + step - 1) / step);
+						}, ct);
+					}
+					finally
+					{
+						this.thumbSlot.Release();
+					}
+					if (ct.IsCancellationRequested || this.catalog != db)
+						return;
+					if (this.thumbnails.Count >= 96)
+						this.thumbnails.Remove(this.thumbnails.Keys.First());
+					this.thumbnails[identity] = thumbnail;
+				}
+				var bitmap = new WriteableBitmap(new(thumbnail.W,thumbnail.H),new(96,96),PixelFormat.Bgra8888,AlphaFormat.Unpremul);
+				using (var buffer = bitmap.Lock())
+				{
+					for (var y = 0; y < thumbnail.H; ++y)
+						Marshal.Copy(thumbnail.Bytes,y * thumbnail.W * 4,buffer.Address + buffer.RowBytes * y,thumbnail.W * 4);
+				}
+				image.Source = bitmap;
+			}
+			catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+			catch (Exception ex)
+			{
+				ToolTip.SetTip(image, ex.Message);
+			}
+		};
+		return panel;
+	}
+
 	// Use strongly typed accessors. SQL sorting always applies before paging.
 	void SetupColumns()
 	{
@@ -25,21 +106,25 @@ sealed partial class AnalysisWindow
 		{
 			var column = new DataGridTemplateColumn
 			{
-				Header = title, Tag = sort, SortMemberPath = sort, Width = new DataGridLength(width),
-				CanUserSort = sort.Length > 0, IsVisible = show,
+				Header = this.CreateHeader(title, sort), Tag = sort, SortMemberPath = sort, Width = new DataGridLength(Math.Max(width, 92)),
+				CanUserSort = false, IsVisible = show,
 				CellTemplate = new FuncDataTemplate<ResultRow>((row, _) =>
 				{
 					var value = read(row);
 					var text = value switch
 					{
 						null => "—",
+						double n when sort == "Rg" => n.ToString(n != Math.Round(n, 4) && (Math.Round(n,4) == this.filter.Low || Math.Round(n,4) == this.filter.High) ? "0.0000####" : "F4", CultureInfo.InvariantCulture),
 						double n => n.ToString("0.####", CultureInfo.InvariantCulture),
+						int n => n.ToString("N0", CultureInfo.InvariantCulture),
 						_ => value.ToString(),
 					};
-					var jump = mode >= 0 && value is int n1 && n1 > 0;
+					if (sort == "FileName" && text is { Length: > 23 })
+						text = text[..4] + "…" + text[^14..];
+					var jump = sort == "Rg" && value is double || mode >= 0 && value is int n1 && n1 > 0;
 					var label = new TextBlock
 					{
-						Text = text, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8, 0),
+						Tag = sort, Text = text, TextAlignment = value is int or double or long ? TextAlignment.Right : TextAlignment.Left, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8, 0),
 						VerticalAlignment = VerticalAlignment.Center,
 						FontWeight = jump || sort == "Status" ? FontWeight.SemiBold : FontWeight.Normal,
 						Foreground = value is null ? muted : text is "FAIL" or "无效" or "源已变化" or "PASS → FAIL" ? error
@@ -47,7 +132,14 @@ sealed partial class AnalysisWindow
 					};
 					var explanation = value is null ? row.Reason.Length > 0 ? row.Reason : row.State + " · 未测量或不适用"
 						: sort == "RelativePath" ? row.PathName : sort == "Status" ? row.Reason : text;
-					ToolTip.SetTip(label, explanation);
+					ToolTip.SetTip(label, sort switch
+					{
+						"FileName" => row.PathName,
+						"SceneGroup" => $"{row.Scene} · {row.SceneSource}  {row.Suggestion}",
+						"Rg" => row.RatioHint,
+						"Resolution" => $"{row.DetectedFormat}  {row.LayoutSource}  {row.Size}",
+						_ => explanation,
+					});
 					if (jump)
 					{
 						label.Cursor = new(Avalonia.Input.StandardCursorType.Hand);
@@ -55,30 +147,39 @@ sealed partial class AnalysisWindow
 						label.PointerPressed += async (_, e) =>
 						{
 							e.Handled = true;
+							if (!e.GetCurrentPoint(label).Properties.IsLeftButtonPressed)
+								return;
 							this.grid.SelectedItem = row;
+							if (sort == "Rg")
+							{
+								this.Get<TabControl>("Details").SelectedIndex = 2;
+								return;
+							}
 							await this.GuardAsync(() => this.JumpAsync(row, mode));
 						};
 					}
-					return label;
+					return sort == "FileName" ? this.FileCell(row, label) : label;
 				}),
 			};
 			this.grid.Columns.Add(column);
 		}
-		Add("文件名", "RelativePath", 166, r => r.Name);
+		Add("文件名", "FileName", 180, r => r.Name);
+		Add("分辨率", "Resolution", 122, r => r.Size);
+		Add("场景", "SceneGroup", 102, r => r.SceneGroup == "待确认" && !string.IsNullOrEmpty(r.Suggestion) ? "建议 " + r.Suggestion : r.SceneGroup);
+		Add("扩展名", "Extension", 90, r => r.Extension);
+		Add("R/G", "Rg", 96, r => r.Rg);
 		Add("结论", "Status", 95, r => r.State);
-		Add("坏点", "Bad", 64, r => r.RawBad, 1);
+		Add("坏点", "RawBad", 64, r => r.RawBad, 1);
 		Add("孤立", "Isolated", 64, r => r.Raw ? r.Isolated : null, 8);
-		Add("坏行", "Rows", 64, r => r.RawRows, 3);
-		Add("坏列", "Columns", 64, r => r.RawColumns, 2);
+		Add("坏行", "RawRows", 64, r => r.RawRows, 3);
+		Add("坏列", "RawColumns", 64, r => r.RawColumns, 2);
 		Add("簇数", "Clusters", 64, r => r.Raw ? r.Clusters : null, 4);
 		Add("最大簇", "MaxArea", 78, r => r.Raw ? r.MaxArea : null, 4);
-		Add("R/G", "Rg", 77, r => r.Rg);
 		Add("A → B", "Compared", 123, r => r.Compared);
 		Add("Δ点", "DeltaBad", 62, r => r.DeltaBad);
 		Add("Δ线", "DeltaLines", 62, r => r.DeltaLines);
 		Add("Δ簇", "DeltaClusters", 62, r => r.DeltaClusters);
 		Add("类型", "Type", 70, r => r.Type);
-		Add("尺寸", "Width", 120, r => r.Size);
 		Add("位深", "Bits", 63, r => r.Bits);
 		Add("帧数", "Frames", 62, r => r.Frames);
 		Add("候选", "Candidates", 75, r => r.Raw ? r.Candidates : null, 0);
@@ -92,10 +193,18 @@ sealed partial class AnalysisWindow
 		Add("B/G", "Bg", 78, r => r.Bg);
 		Add("Gr/Gb", "GrGb", 78, r => r.GrGb);
 		Add("饱和", "Saturation", 88, r => r.Saturation?.ToString("P3"));
-		Add("图像异常点", "Bad", 109, r => r.ImageBad, 1);
-		Add("疑似横纹", "Rows", 95, r => r.Horizontal, 3);
-		Add("疑似竖纹", "Columns", 95, r => r.Vertical, 2);
-		Add("场景", "Scene", 85, r => r.Raw ? r.Scene : "image");
+		Add("图像异常点", "ImageBad", 109, r => r.ImageBad, 1);
+		Add("疑似横纹", "Horizontal", 95, r => r.Horizontal, 3);
+		Add("疑似竖纹", "Vertical", 95, r => r.Vertical, 2);
+		Add("源 HBin", "HBin", 90, r => r.HBin);
+		Add("源 SBin", "SBin", 90, r => r.SBin);
+		Add("解析格式", "DetectedFormat", 120, r => r.DetectedFormat);
+		Add("解析来源", "LayoutSource", 110, r => r.LayoutSource);
+		Add("场景来源", "SceneSource", 110, r => r.SceneSource);
+		Add("识别状态", "LayoutState", 125, r => r.LayoutState);
+		Add("规则", "RuleName", 110, r => r.RuleName);
+		Add("A 结论", "Previous", 100, r => r.Previous);
+		Add("备注", "Note", 180, r => r.Note);
 		Add("Lot", "Lot", 90, r => r.Lot);
 		Add("Wafer", "Wafer", 81, r => r.Wafer);
 		Add("Site", "Site", 65, r => r.Site);
@@ -103,30 +212,42 @@ sealed partial class AnalysisWindow
 		Add("Die Y", "DieY", 72, r => r.DieY);
 		Add("样本", "SampleId", 96, r => r.SampleId);
 		Add("人工复核", "Label", 106, r => r.Label);
-		Add("失败原因", "", 300, r => r.Reason);
+		Add("失败原因", "Reason", 300, r => r.Reason);
 		Add("重复", "Duplicate", 66, r => r.Hash is null ? null : r.Duplicate ? "是" : "否");
 		Add("字节数", "Bytes", 110, r => r.Bytes);
 		Add("相对路径", "RelativePath", 350, r => r.RelativePath);
 		Add("修改时间", "Stamp", 172, r => new DateTime(r.Stamp, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), show: false);
-		this.grid.Sorting += async (_, e) =>
-		{
-			e.Handled = true;
-			if (e.Column.Tag is not string { Length: > 0 } key || this.catalog is null)
-				return;
-			this.filter = this.filter with { Sort = key, Then = this.filter.Sort == key ? this.filter.Then : this.filter.Sort,
-				Descending = this.filter.Sort != key || !this.filter.Descending };
-			foreach (var column in this.grid.Columns)
-			{
-				var text = column.Header?.ToString()?.TrimEnd('↑', '↓', ' ') ?? "";
-				column.Header = column == e.Column ? text + (this.filter.Descending ? " ↓" : " ↑") : text;
-			}
-			await this.GuardAsync(() => this.RefreshAsync(true));
-		};
+		this.grid.Sorting += (_, e) => e.Handled = true;
 		this.grid.SelectionChanged += (_, _) =>
 		{
-			this.Get<TextBlock>("Selection").Text = $"选中 {this.grid.SelectedItems.Count}   ·   本页 {this.current.Count}   ·   筛选 {this.count}   |   F 下一处";
+			if (this.binding)
+				return;
+			foreach (var item in this.current)
+				this.picked.Remove(item.Id);
+			foreach (var item in this.grid.SelectedItems.OfType<ResultRow>())
+				this.picked.Add(item.Id);
+			this.SelectionInfo();
 			_ = this.PreviewAsync(this.grid.SelectedItem as ResultRow);
 		};
-		this.grid.DoubleTapped += async (_, _) => await this.GuardAsync(this.OpenFullAsync);
+		this.grid.DoubleTapped += async (_, e) =>
+		{
+			if (e.Source is Control c && c.FindAncestorOfType<DataGridCell>() is not null)
+				await this.GuardAsync(this.OpenFullAsync);
+		};
+		var copy = new MenuItem { Header = "复制完整路径" };
+		copy.Click += async (_, _) =>
+		{
+			if (this.selected is { } item && this.Clipboard is { } clipboard)
+				await clipboard.SetTextAsync(item.PathName);
+		};
+		var scene = new MenuItem { Header = "设置场景…" };
+		scene.Click += async (_, _) => await this.GuardAsync(() => this.ConfirmGroupAsync(true));
+		var container = new MenuItem { Header = "加入所在目录" };
+		container.Click += async (_, _) =>
+		{
+			if (this.selected is { } item && this.operation is null)
+				await this.GuardAsync(() => this.ImportAsync([ System.IO.Path.GetDirectoryName(item.PathName)! ]));
+		};
+		this.grid.ContextMenu = new ContextMenu { Items = { copy, scene, container } };
 	}
 }

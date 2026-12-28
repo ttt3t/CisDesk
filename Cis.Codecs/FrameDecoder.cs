@@ -11,7 +11,7 @@ namespace Cis.Codecs;
 public static class FrameDecoder
 {
 	public static bool IsRaw(string path) => Path.GetExtension(path).ToLowerInvariant() is ".raw" or ".bin";
-	public static bool Supported(string path) => IsRaw(path) || Path.GetExtension(path).ToLowerInvariant() is ".jpeg" or ".jpg" or ".png";
+	public static bool Supported(string path) => IsRaw(path) || Path.GetExtension(path).ToLowerInvariant() is ".jpeg" or ".jpg" or ".png" or "";
 
 	public static string Probe(Stream stream, string path)
 	{
@@ -23,6 +23,8 @@ public static class FrameDecoder
 		var jpeg = length >= 3 && header[0] == 255 && header[1] == 216 && header[2] == 255;
 		if (IsRaw(path))
 			return png || jpeg ? "签名与 RAW 扩展名冲突" : length == 0 ? "空文件" : "";
+		if (!Path.HasExtension(path))
+			return png || jpeg ? "" : "未知签名";
 		return (Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase) ? png : jpeg) ? "" : "图像签名错误";
 	}
 
@@ -89,7 +91,7 @@ public static class FrameDecoder
 		{
 			ArrayPool<byte>.Shared.Return(row);
 		}
-		return new(layout.Width, layout.Height, bits, data, layout);
+		return new(layout.Width, layout.Height, bits, data, layout, Gray: layout.CfaAtFileOrigin == "UNKNOWN");
 	}
 
 	// Probe the original PNG header because a Q16 image whose values are all small may still have a 16-bit source.
@@ -97,7 +99,8 @@ public static class FrameDecoder
 	{
 		var bits = 8;
 		var gray = false;
-		var png = Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase);
+		var png = stream.ReadByte() == 137;
+		stream.Position = 0;
 		if (png)
 		{
 			Span<byte> header = stackalloc byte[26];

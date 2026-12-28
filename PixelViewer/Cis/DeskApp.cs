@@ -21,8 +21,8 @@ public sealed class DeskApp : Application
 	{
 		if (this.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
 		{
-			var project = desktop.Args is [var folder, ..] && Directory.Exists(folder) ? folder : null;
-			desktop.MainWindow = new AnalysisWindow(null, project);
+			var project = desktop.Args is [var folder, ..] && File.Exists(Path.Combine(folder, "catalog.sqlite")) ? folder : null;
+			desktop.MainWindow = new AnalysisWindow(null, project, inputs: project is null ? desktop.Args : null);
 		}
 		base.OnFrameworkInitializationCompleted();
 	}

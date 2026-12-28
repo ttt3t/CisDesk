@@ -1,8 +1,16 @@
-# CIS Desk
+# CIS Desk 1.1
 
 面向 CMOS 图像传感器工程师的离线 RAW、JPEG 和 PNG 批量分析工具。基于 [Carina Studio PixelViewer](https://github.com/carina-studio/PixelViewer/tree/53089512271e47edb408f5af312072e64bad4ac9) 开发，保留原版单图查看器，新增独立的批量分析工作台。
 
 **[下载 Windows x64 便携版](https://github.com/ttt3t/CisDesk/releases/latest/download/CisDesk-win-x64.zip)** · [使用指南](CIS-Guide.md) · [测试与性能](CIS-Validation.md) · [单图 RAW 识别](RAW自动识别说明.md)
+
+## 1.1 新功能
+
+- 文件名、分辨率、场景、扩展名、R/G 和结论现在排在最前面。列头与表下分类联动，支持跨页选择、排序和按命中范围导出。
+- 拖入混合目录后，在“分组确认”里分别核对 RAW 布局和场景。自动执行需要单独授权，暗场与普通图像不混入亮场 R/G。
+- 在大图中按 **M** 切换标注，按住 **H** 临时查看底图，按 **C** 切换彩色，按 **D** 切换解 Bayer。支持像素直看和分开导出底图、标注图。
+
+首次打开 1.0 项目会在项目的 `backups` 目录中备份数据库再升级。请勿用旧版写入升级后的库。
 
 ## 快速体验
 

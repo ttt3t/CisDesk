@@ -1,0 +1,345 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Carina.PixelViewer.Media;
+using global::Cis.Batch;
+using global::Cis.Codecs;
+using global::Cis.Core;
+using global::Cis.Storage;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using static Carina.PixelViewer.Cis.DeskDialog;
+
+namespace Carina.PixelViewer.Cis;
+
+sealed partial class AnalysisWindow
+{
+	readonly ManualResetEventSlim scanGate = new(true);
+	readonly HashSet<string> queuedInputs = new(StringComparer.OrdinalIgnoreCase);
+	bool scanning;
+	bool autoRunning;
+
+	async Task ScanAsync(string[] paths, bool reopening)
+	{
+		if (this.catalog is not { } db || this.operation is not null)
+			return;
+		this.scanning = true;
+		this.scanGate.Set();
+		long lastRun = 0;
+		var library = new Library(db, this.scanGate);
+		var single = paths.Length == 1 && File.Exists(paths[0]);
+		var scanned = 0;
+		var alreadyOpen = this.selected?.Id;
+		var nextRefresh = Environment.TickCount64;
+		void Report(int n)
+		{
+			var now = Environment.TickCount64;
+			if (now < nextRefresh)
+				return;
+			nextRefresh = now + 650;
+			Dispatcher.UIThread.Post(() =>
+			{
+				if (this.catalog != db || !this.scanning)
+					return;
+				this.Message($"扫描核对中    已登记 {n:N0} 个文件，已确认项可直接查看。");
+				if (this.runId == 0 && this.current.Count == 0)
+					_ = this.GuardAsync(() => this.RefreshAsync(true));
+			});
+		}
+		this.Message("正在核对目录…");
+		try
+		{
+			await this.BusyAsync(async ct =>
+			{
+				if (paths.Length > 0)
+					library.Import(paths, Report, ct);
+				else
+					library.Rescan(Report, ct);
+				scanned = db.Query(0, new(), 0, 0).Count;
+				if (db.Rules().Any(rule => rule.Automatic))
+				{
+					this.autoRunning = true;
+					lastRun = await library.AutoAnalyzeAsync(this.engine!, this.workers,
+						p => Dispatcher.UIThread.Post(() => this.Message($"自动分析 #{p.RunId}   {p.Finished}/{p.Total}  {p.File}")), ct);
+				}
+			});
+		}
+		finally
+		{
+			this.scanning = false;
+			this.autoRunning = false;
+		}
+		if (this.closing)
+			return;
+		if (!reopening && (alreadyOpen == this.selected?.Id || this.selected is null || lastRun > 0))
+		{
+			this.runId = lastRun;
+			this.compareId = 0;
+			await this.LoadRunsAsync();
+		}
+		else if (lastRun > 0)
+			await this.LoadRunsAsync();
+		else
+			await this.RefreshAsync(false);
+		if (single)
+		{
+			var file = Path.GetFullPath(paths[0]);
+			var row = this.current.FirstOrDefault(r => Path.GetFullPath(r.PathName).Equals(file, StringComparison.OrdinalIgnoreCase));
+			if (row is not null)
+			{
+				this.grid.SelectedItem = row;
+				if (!this.full)
+					await this.OpenFullAsync();
+			}
+		}
+		this.Message($"扫描完成   共 {scanned:N0} 项   ·   选择“文件索引”查看新文件，使用“分组确认”分别设置布局与场景。");
+	}
+
+	async Task ConfirmGroupAsync(bool sceneOnly)
+	{
+		if (this.catalog is not { } db || this.operation is not null)
+			return;
+		var selectedIds = this.picked.Count > 0 ? this.picked.ToHashSet() : new HashSet<long> { this.selected?.Id ?? 0 };
+		var library = new Library(db);
+		var filter = this.ActiveFilter;
+		var run = this.runId;
+		var rows = await Task.Run(() => db.Query(0, new(Group: "RAW"), 0, -1, false).Rows);
+		var ids = await Task.Run(() => db.Query(run, filter, 0, -1, false).Rows.Select(r => r.Id).ToHashSet());
+		var reference = rows.FirstOrDefault(r => r.Id == this.selected?.Id) ?? rows.FirstOrDefault();
+		if (reference is null)
+			throw new InvalidOperationException("项目内没有 RAW 或 BIN 文件。");
+		var groups = new List<(string Name, ResultRow[] Items)>
+		{
+			("当前文件", [ reference ]),
+			("已选", rows.Where(r => selectedIds.Contains(r.Id)).ToArray()),
+			("当前筛选", rows.Where(r => ids.Contains(r.Id)).ToArray()),
+			("同字节数 · 同后缀", rows.Where(r => r.Bytes == reference.Bytes && r.Extension == reference.Extension).ToArray()),
+			("同目录", rows.Where(r => Path.GetDirectoryName(r.PathName) == Path.GetDirectoryName(reference.PathName)).ToArray()),
+		};
+		foreach (var g in rows.GroupBy(r => r.Suggestion))
+			groups.Add(("场景建议 · " + (string.IsNullOrEmpty(g.Key) ? "未知" : g.Key), g.ToArray()));
+		foreach (var g in rows.GroupBy(r => (r.Bytes, r.Extension)).OrderByDescending(g => g.Count()))
+			groups.Add(($"{g.Key.Extension} · {g.Key.Bytes:N0} B", g.ToArray()));
+		var dialog = new DeskDialog("分组确认   ·   布局和场景分开保存", 870, 755);
+		var scope = Choice(groups.Select(g => $"{g.Name}   ({g.Items.Length})").ToArray(), sceneOnly ? 1 : 3);
+		var mode = Choice([ "只设置解析模板", "只设置场景", "保存项目规则", "停用规则", "重新识别", "撤销最近一次分组设置" ], sceneOnly ? 1 : 0);
+		var scene = Choice([ "Dark · 暗场", "Light · 亮场", "其他", "待确认" ], 3);
+		var phase = Choice([ "待确认", "RGGB", "GRBG", "GBRG", "BGGR", "UNKNOWN" ]);
+		var token = new TextBox { PlaceholderText = "例如 S5 Dark，多个完整词用空格分隔" };
+		var auto = new CheckBox { Content = "以后匹配时自动分析", IsChecked = false };
+		var rules = db.Rules();
+		var rule = Choice(rules.Select(r => r.Token).ToArray());
+		var options = new List<(string Name, Layout? Layout)>();
+		if (this.draft.Input is { } draft)
+			options.Add(("当前草稿 · " + draft.Format + $" {draft.Width}×{draft.Height}", draft));
+		foreach (var saved in rules.Select(r => r.Plan.Input!).DistinctBy(l => l.Format + l.Width + ":" + l.Height + ":" + l.RowStrideBytes))
+			options.Add(($"已存 · {saved.Format} {saved.Width}×{saved.Height} {saved.CfaAtFileOrigin}", saved));
+		var layout = Choice([]);
+		var action = new WrapPanel { Children = { Field("操作", mode, 240), Field("目标范围", scope, 325), Field("场景", scene) } };
+		var template = new WrapPanel { Children = { Field("布局 · 自动候选仅供观察，必须确认文件原点相位", layout, 565), Field("CFA", phase) } };
+		var rulePanel = new WrapPanel { Children = { Field("文件名与路径关键词", token, 385), auto, Field("已保存规则", rule, 180) } };
+		var previews = new StackPanel { Spacing = 6 };
+		var note = Hint("");
+		dialog.Body.Children.Add(action);
+		dialog.Body.Children.Add(template);
+		dialog.Body.Children.Add(rulePanel);
+		dialog.Body.Children.Add(note);
+		dialog.Body.Children.Add(previews);
+		var baseCount = options.Count;
+		var busy = false;
+		var images = new List<FrameCanvas>();
+		using var close = new CancellationTokenSource();
+		var generation = 0;
+		var chosen = Array.Empty<ResultRow>();
+		Layout? Current() => layout.SelectedIndex >= 0 && options[layout.SelectedIndex].Layout is { } input
+			? input with { CfaAtFileOrigin = phase.SelectedIndex > 0 ? phase.SelectedItem!.ToString()! : "" } : null;
+		void DescribeSelection()
+		{
+			var m = mode.SelectedIndex;
+			scene.IsEnabled = m == 1;
+			template.IsVisible = m == 0;
+			scope.IsEnabled = m <= 1;
+			rulePanel.IsVisible = m is 2 or 3;
+			token.IsEnabled = auto.IsEnabled = m == 2;
+			rule.IsEnabled = m == 3;
+			chosen = groups[scope.SelectedIndex].Items;
+			var plan = Current();
+			if (m == 2)
+			{
+				plan = this.draft.Input;
+				var match = new ImportRule(token.Text ?? "", this.draft);
+				chosen = string.IsNullOrWhiteSpace(token.Text) ? [] : rows.Where(r => match.Matches(r.RelativePath)).ToArray();
+			}
+			var locked = chosen.Count(r => (m == 1 ? r.SceneSource : r.LayoutSource) == Catalog.Locked);
+			var conflict = chosen.Count(r => r.Issue.Length > 0 || m != 1 && plan is not null && !plan.Fits(r.Bytes));
+			dialog.Message.Text = $"目标 {chosen.Length}   手工锁定 {locked}   异常或长度不符 {conflict}   ·   批量设置跳过锁定项，旧测量与判定保留在原版本。";
+			note.Text = m switch
+			{
+				0 => "每行一种候选，按首、中、末抽样。点击小图选布局。相位选 UNKNOWN 可灰度浏览，不做正式分析。",
+				1 => "场景只作用于后续运行，原有尺寸和位深不变。",
+				2 => $"使用当前草稿 {this.draft.RecipeId} · {this.draft.Scene}，单独保存项目规则。命中示例  " + string.Join("、", chosen.Take(3).Select(r => r.Name)),
+				3 => "停用后不再对新文件自动套用，历史结果保留。",
+				4 => "重新匹配当前项目的规则，不重写历史结果。",
+				_ => "恢复上一次操作前同一源修订的布局、场景和锁定设置。",
+			};
+			previews.IsVisible = m == 0;
+		}
+
+		async Task SamplesAsync()
+		{
+			++generation;
+			var version = generation;
+			var ct = close.Token;
+			foreach (var image in images)
+				image.Clear();
+			images.Clear();
+			previews.Children.Clear();
+			busy = true;
+			layout.ItemsSource = null;
+			options.RemoveRange(baseCount, options.Count - baseCount);
+			phase.SelectedIndex = 0;
+			var set = groups[scope.SelectedIndex].Items;
+			var samples = set.Length == 0 ? [] : new[] { set[0], set[set.Length / 2], set[^1] }.DistinctBy(r => r.Id).ToArray();
+			if (samples.Length > 0 && samples[0].Issue.Length == 0)
+			{
+				var detected = await Task.Run(() =>
+				{
+					using var stream = File.OpenRead(samples[0].PathName);
+					return RawImageDetection.Detect(stream, samples[0].Name, ct);
+				}, ct);
+				if (ct.IsCancellationRequested || version != generation)
+					return;
+				foreach (var c in detected?.Candidates.Take(5) ?? [])
+				{
+					if (c.FormatName.EndsWith("Packed", StringComparison.Ordinal) ||
+						c.FormatName.EndsWith("MIPI", StringComparison.Ordinal) && (c.ByteOrdering != ByteOrdering.BigEndian || c.EffectiveBits == 14))
+						continue;
+					var named = c.FormatName.Contains("16") ? "RAW16" : c.EffectiveBits == 8 ? "RAW8" : $"MIPI_RAW{c.EffectiveBits}";
+					options.Add(($"{c.Summary}", new Layout { Format = named, Width = c.Width, Height = c.Height,
+						EffectiveBits = c.EffectiveBits, BigEndian = c.ByteOrdering == ByteOrdering.BigEndian, LeftAligned = c.FormatName.EndsWith("MSB", StringComparison.Ordinal),
+						RowStrideBytes = c.RowStride, WhiteLevelDn = (1 << c.EffectiveBits) - 1, CfaAtFileOrigin = "RGGB" }));
+				}
+			}
+			layout.ItemsSource = options.Select(o => o.Name).ToArray();
+			layout.SelectedIndex = options.Count > 0 ? 0 : -1;
+			if (baseCount > 0)
+				phase.SelectedItem = options[0].Layout!.CfaAtFileOrigin;
+			busy = false;
+			DescribeSelection();
+			foreach (var opt in options.Take(6).ToArray())
+			{
+				var input = opt.Layout!;
+				var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+				previews.Children.Add(Hint(opt.Name + $"   ·   {input.RowStrideBytes} B/行   ·   {input.FrameCount} 帧"));
+				previews.Children.Add(strip);
+				foreach (var sample in samples)
+				{
+					if (!input.Fits(sample.Bytes) || sample.Issue.Length > 0)
+					{
+						strip.Children.Add(Hint("不兼容"));
+						continue;
+					}
+					var data = await Task.Run(() =>
+					{
+						var frame = BatchEngine.Preview(sample, this.draft with { Input = input }, 0, ct);
+						var step = Math.Max(1, Math.Max(frame.Width, frame.Height) / 320);
+						return (frame.Width, frame.Height, step, pixels: PreviewPixels.Bgra(frame, step, -1, 1, false, ct));
+					}, ct);
+					if (ct.IsCancellationRequested || version != generation)
+						return;
+					var thumb = new FrameCanvas { Width = 230, Height = 115, HideMarks = true, IsHitTestVisible = false };
+					var thumbnail = new global::Cis.Core.Frame((data.Width + data.step - 1) / data.step, (data.Height + data.step - 1) / data.step, 8, []);
+					thumb.Display(thumbnail, data.pixels, 1, []);
+					images.Add(thumb);
+					var button = new Button { Content = thumb, Padding = new(2) };
+					button.Click += (_, _) => layout.SelectedIndex = options.IndexOf(opt);
+					ToolTip.SetTip(button, sample.RelativePath);
+					strip.Children.Add(button);
+				}
+			}
+		}
+
+		async Task LoadAsync()
+		{
+			try { await SamplesAsync(); }
+			catch (Exception ex)
+			{
+				busy = false;
+				if (!close.IsCancellationRequested)
+					dialog.Message.Text = ex.Message;
+			}
+		}
+		layout.SelectionChanged += (_, _) =>
+		{
+			if (busy)
+				return;
+			if (layout.SelectedIndex >= 0 && layout.SelectedIndex < baseCount)
+				phase.SelectedItem = options[layout.SelectedIndex].Layout?.CfaAtFileOrigin;
+			DescribeSelection();
+		};
+		token.TextChanged += (_, _) => DescribeSelection();
+		mode.SelectionChanged += async (_, _) =>
+		{
+			DescribeSelection();
+			if (mode.SelectedIndex == 0)
+				await LoadAsync();
+		};
+		scope.SelectionChanged += async (_, _) =>
+		{
+			DescribeSelection();
+			if (mode.SelectedIndex == 0)
+				await LoadAsync();
+		};
+		dialog.Opened += async (_, _) =>
+		{
+			DescribeSelection();
+			if (!sceneOnly)
+				await LoadAsync();
+		};
+		dialog.Action("确认执行", () =>
+		{
+			if (mode.SelectedIndex == 0 && (busy || Current() is null || phase.SelectedIndex <= 0))
+				dialog.Message.Text = "请先选择布局和确认文件原点 CFA。";
+			else
+				dialog.Close(true);
+		}, true);
+		dialog.Closed += (_, _) =>
+		{
+			close.Cancel();
+			foreach (var image in images)
+				image.Clear();
+		};
+		if (!await dialog.ShowDialog<bool>(this))
+			return;
+		var operation = mode.SelectedIndex;
+		if (operation <= 1)
+		{
+			var input = operation == 0 ? Current() : null;
+			var name = operation == 0 ? null : new[] { "dark", "flat", "other", "unknown" }[scene.SelectedIndex];
+			var update = await Task.Run(() => db.Confirm(chosen, input, name));
+			this.Message($"已应用 {update.Applied} 个文件，跳过 {update.Skipped} 个。");
+		}
+		else if (operation == 5)
+			db.UndoConfirmation();
+		else
+		{
+			if (operation == 2)
+				db.SaveRule(new(token.Text!.Trim(), this.draft, auto.IsChecked == true));
+			if (operation == 3 && rule.SelectedIndex >= 0)
+				db.SaveRule(rules[rule.SelectedIndex], false);
+			await this.BusyAsync(async ct =>
+			{
+				library.Recognize(ct);
+				await library.AutoAnalyzeAsync(this.engine!, this.workers, null, ct);
+			});
+		}
+		this.runId = this.compareId = 0;
+		await this.LoadRunsAsync();
+	}
+}

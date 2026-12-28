@@ -50,9 +50,17 @@ public sealed partial class Catalog
 						var revision = db.ExecuteScalar<long>("""
 							INSERT INTO SourceRevision(AssetId,Bytes,Stamp) VALUES(@id,@Bytes,@Stamp) RETURNING Id
 							""", new { id, f.Bytes, f.Stamp }, tx);
-						db.Execute("UPDATE Asset SET Revision=@revision WHERE Id=@id", new { id, revision }, tx);
+						db.Execute("UPDATE Asset SET Revision=@revision,Template=NULL,Scene=NULL,Meta=@Meta WHERE Id=@id", new { id, revision, f.Meta }, tx);
 					}
-					db.Execute("UPDATE Asset SET Seen=@seen,Issue=@Issue WHERE Id=@id", new { id, seen, f.Issue }, tx);
+					db.Execute("""
+						UPDATE Asset SET Seen=@seen,Issue=@Issue,Meta=json_patch(@Meta,Meta) WHERE Id=@id;
+						INSERT INTO Recognition(Revision,Width,Height,Bits,Frames,DetectedFormat,LayoutSource,SceneSource,Suggestion)
+						SELECT Revision,@Width,@Height,@Bits,@frames,@format,@source,@source,@Suggestion FROM Asset WHERE Id=@id
+						ON CONFLICT(Revision) DO UPDATE SET Suggestion=coalesce(excluded.Suggestion,Suggestion),
+							Width=coalesce(excluded.Width,Width),Height=coalesce(excluded.Height,Height),Bits=coalesce(excluded.Bits,Bits),
+							Frames=coalesce(excluded.Frames,Frames),DetectedFormat=coalesce(excluded.DetectedFormat,DetectedFormat);
+						""", new { id, seen, f.Issue, f.Meta, f.Width, f.Height, f.Bits, f.Suggestion, frames = f.Width.HasValue ? (int?)1 : null,
+							format = f.Width.HasValue ? f.Type : null, source = f.Width.HasValue ? "文件头" : null }, tx);
 				}
 			});
 			count += group.Length;
@@ -88,6 +96,11 @@ public sealed partial class Catalog
 	}
 
 	public void UpdateMetadata(IEnumerable<(long Id, string Meta, string? Scene)> changes) =>
-		this.Write((db, tx) => db.Execute("UPDATE Asset SET Meta=@Meta, Scene=coalesce(Scene,@Scene) WHERE Id=@Id",
+		this.Write((db, tx) => db.Execute("""
+				UPDATE Asset SET Meta=@Meta, Scene=CASE WHEN (SELECT SceneSource FROM Recognition WHERE Revision=Asset.Revision)='手工锁定'
+					THEN Scene ELSE coalesce(@Scene,Scene) END WHERE Id=@Id;
+				UPDATE Recognition SET SceneSource='清单',AutoPlan=NULL WHERE Revision=(SELECT Revision FROM Asset WHERE Id=@Id)
+					AND @Scene IS NOT NULL AND coalesce(SceneSource,'')<>'手工锁定';
+				""",
 			changes.Select(v => new { v.Id, v.Meta, v.Scene }), tx));
 }

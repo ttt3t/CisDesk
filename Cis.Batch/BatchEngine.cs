@@ -42,7 +42,7 @@ public sealed class BatchEngine(Catalog catalog) : IDisposable
 		return run;
 	}
 
-	public async Task<long> RunAsync(long runId, int workers, Action<BatchProgress>? progress, CancellationToken ct)
+	public async Task<long> RunAsync(long runId, int workers, Action<BatchProgress>? progress, CancellationToken ct, bool force = false)
 	{
 		// write only light descriptors to the bounded channel
 		this.opened = 0;
@@ -96,9 +96,9 @@ public sealed class BatchEngine(Catalog catalog) : IDisposable
 				if (row.Issue.Length != 0)
 				{
 					error = row.Issue;
-					status = row.Issue;
+					status = row.Issue is "源离线" or "源已变化" or "旧修订" ? row.Issue : "无效";
 				}
-				else if (row.Raw && plan.Input is null)
+				else if (row.Raw && (plan.Input is null || plan.Input.CfaAtFileOrigin == "UNKNOWN"))
 				{
 					error = "请先确认 RAW 解析模板";
 					status = "模板待确认";
@@ -107,7 +107,7 @@ public sealed class BatchEngine(Catalog catalog) : IDisposable
 				{
 					try
 					{
-						this.Process(row, plan, cancellation);
+						this.Process(row, plan, force, cancellation);
 					}
 					catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
 						or OverflowException or ImageMagick.MagickException)
@@ -139,7 +139,7 @@ public sealed class BatchEngine(Catalog catalog) : IDisposable
 		}
 	}
 
-	void Process(ResultRow row, Recipe plan, CancellationToken ct)
+	void Process(ResultRow row, Recipe plan, bool force, CancellationToken ct)
 	{
 		// the digest is over the exact handle used for decoding
 		var file = new FileInfo(row.PathName);
@@ -162,9 +162,11 @@ public sealed class BatchEngine(Catalog catalog) : IDisposable
 		{
 			ct.ThrowIfCancellationRequested();
 			var key = $"{hash}/{row.MeasureKey}/{index}";
+			if (force)
+				key += $"/force/{row.RunId}";
 			var metrics = catalog.Lookup(key);
 			AnalysisResult? result = null;
-			if (metrics is null && row.Raw && row.Hash is not null && plan.Scene == "flat")
+			if (metrics is null && !force && row.Raw && row.Hash is not null && plan.Scene == "flat")
 			{
 				var previous = catalog.ParentFrame(row.RunId, row.Id, index);
 				if (previous.Key is not null)

@@ -29,9 +29,12 @@ public sealed partial class Catalog : IDisposable
 		this.writeConnection = this.Open();
 		var db = this.writeConnection;
 		var version = db.ExecuteScalar<int>("PRAGMA user_version");
-		if (version > 1)
+		if (version > 2)
 			throw new InvalidDataException("项目版本较新，请使用相应版本的分析工具");
+		if (version == 1)
+			this.Backup();
 		db.Execute("PRAGMA journal_mode=WAL;");
+		using var migration = db.BeginTransaction();
 		db.Execute("""
 			CREATE TABLE IF NOT EXISTS SourceRoot(Id INTEGER PRIMARY KEY, Path TEXT NOT NULL UNIQUE COLLATE NOCASE, Recursive INTEGER NOT NULL);
 			CREATE TABLE IF NOT EXISTS Asset(
@@ -66,8 +69,37 @@ public sealed partial class Catalog : IDisposable
 			CREATE TABLE IF NOT EXISTS SavedView(Name TEXT PRIMARY KEY, Json TEXT NOT NULL);
 			UPDATE Run SET State='中断' WHERE State='运行中';
 			UPDATE RunItem SET Status='中断' WHERE Status IN ('排队','运行中');
-			PRAGMA user_version=1;
-			""");
+			CREATE TABLE IF NOT EXISTS Browse(
+				RunId INTEGER,Id INTEGER,Resolution TEXT,SceneGroup TEXT,Extension TEXT,Type TEXT,Width INTEGER,Height INTEGER,
+				Bits INTEGER,Frames INTEGER,Status TEXT,RawBad INTEGER,RawRows INTEGER,RawColumns INTEGER,Lines INTEGER,
+				Isolated INTEGER,Clusters INTEGER,MaxArea INTEGER,Rg REAL,Bg REAL,GrGb REAL,Mean REAL,Sdv REAL,
+				PRIMARY KEY(RunId,Id)) WITHOUT ROWID;
+			CREATE INDEX IF NOT EXISTS ByFacet ON Browse(RunId,Resolution,SceneGroup,Extension,Rg);
+			CREATE TABLE IF NOT EXISTS Recognition(
+				Revision INTEGER PRIMARY KEY, Width INTEGER, Height INTEGER, Bits INTEGER, Frames INTEGER,
+				DetectedFormat TEXT, LayoutSource TEXT, SceneSource TEXT, Suggestion TEXT, AutoPlan TEXT, RuleName TEXT);
+			CREATE TABLE IF NOT EXISTS Preferences(Name TEXT PRIMARY KEY, Json TEXT NOT NULL);
+			CREATE TABLE IF NOT EXISTS UndoAssignment(Revision INTEGER PRIMARY KEY, Template TEXT, Scene TEXT, Metadata TEXT, Recognition TEXT);
+			CREATE TABLE IF NOT EXISTS ImportRule(Id INTEGER PRIMARY KEY, Token TEXT UNIQUE, Json TEXT, Enabled INTEGER NOT NULL);
+			CREATE INDEX IF NOT EXISTS BySize ON RunItem(RunId,Width,Height);
+			CREATE INDEX IF NOT EXISTS ByRg ON RunItem(RunId,Rg);
+			PRAGMA user_version=2;
+			""", transaction: migration);
+		if (version == 1)
+		{
+			db.Execute("""
+				INSERT OR IGNORE INTO Recognition(Revision,Width,Height,Bits,Frames,DetectedFormat,LayoutSource,SceneSource)
+				SELECT Revision,json_extract(Template,'$.width'),json_extract(Template,'$.height'),
+					CASE json_extract(Template,'$.format') WHEN 'MIPI_RAW10' THEN 10 WHEN 'MIPI_RAW12' THEN 12
+					WHEN 'RAW8' THEN 8 ELSE json_extract(Template,'$.effectiveBits') END,
+					json_extract(Template,'$.frameCount'),json_extract(Template,'$.format'),
+					iif(Template IS NULL,NULL,'手工锁定'),iif(Scene IS NULL,NULL,'手工锁定')
+				FROM Asset WHERE Revision IS NOT NULL;
+				""", transaction: migration);
+			foreach (var run in db.Query<long>("SELECT Id FROM Run WHERE State='已完成'", transaction: migration))
+				IndexRun(db, migration, run);
+		}
+		migration.Commit();
 	}
 
 	public string Folder { get; }
@@ -174,6 +206,8 @@ public sealed partial class Catalog : IDisposable
 	{
 		var db = new SqliteConnection(this.connectionString);
 		db.Open();
+		db.CreateFunction<string, string>("suffix", path => Path.GetExtension(path).ToLowerInvariant() is { Length: > 0 } ext ? ext : "无后缀", isDeterministic: true);
+		db.CreateFunction<string, string>("leaf", path => Path.GetFileName(path), isDeterministic: true);
 		return db;
 	}
 

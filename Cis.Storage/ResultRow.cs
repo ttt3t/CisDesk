@@ -40,15 +40,41 @@ public sealed class ResultRow : Asset
 	public string? Wafer { get; set; }
 	public string? Site { get; set; }
 	public string? SampleId { get; set; }
-	public string? DieX { get; set; }
-	public string? DieY { get; set; }
+	public long? DieX { get; set; }
+	public long? DieY { get; set; }
 	public string? Compared { get; set; }
-	public int? DeltaBad { get; set; }
-	public int? DeltaLines { get; set; }
-	public int? DeltaClusters { get; set; }
+	public long? DeltaBad { get; set; }
+	public long? DeltaLines { get; set; }
+	public long? DeltaClusters { get; set; }
 	public string? Previous { get; set; }
 	public bool Duplicate { get; set; }
-	public string Size => this.Width is null ? "—" : $"{this.Width} × {this.Height}";
+	public string Size => this.Width is null || this.Height is null ? "待确认" : $"{this.Width}×{this.Height}";
+	public string Extension { get; set; } = "";
+	public string SceneGroup { get; set; } = "待确认";
+	public string Suggestion { get; set; } = "";
+	public string SceneSource { get; set; } = "";
+	public string LayoutSource { get; set; } = "";
+	public string DetectedFormat { get; set; } = "";
+	public long? HBin { get; set; }
+	public long? SBin { get; set; }
+	public string RatioStatus => !this.Raw || this.SceneGroup is "Dark" or "其他" ? "不适用"
+		: this.SceneGroup != "Light" ? "场景待确认" : this.Rg.HasValue ? "有效"
+		: this.Status is "无效" or "源已变化" ? "计算失败" : this.Frames is null ? "未测" : "缺相位或 G 不足";
+	public string RatioFrame => this.Frames switch { null => "", 1 => "1", _ => "有效帧均值" };
+	public string RatioHint
+	{
+		get
+		{
+			if (!this.Rg.HasValue || this.Plan is null)
+				return this.RatioStatus;
+			var recipe = Cis.Core.Recipe.Parse(this.Plan);
+			return $"{this.Rg:G17}  ·  All  ·  {this.RatioFrame}  ·  G = (Gr + Gb) / 2\n黑电平 {string.Join(",", recipe.Input?.BlackLevelDn ?? [])}  ·  规格 {recipe.Limits.RgMin?.ToString() ?? "—"} ~ {recipe.Limits.RgMax?.ToString() ?? "—"}";
+		}
+	}
+	public string? AutoPlan { get; set; }
+	public string? RuleName { get; set; }
+	public string LayoutState => this.Issue != "" ? this.Issue : this.Width is null ? "布局待确认" :
+		this.SceneGroup == "待确认" ? "场景待确认" : "已确认";
 	public int? RawBad => this.Raw ? this.Bad : null;
 	public int? RawRows => this.Raw ? this.Rows : null;
 	public int? RawColumns => this.Raw ? this.Columns : null;
