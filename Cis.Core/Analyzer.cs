@@ -3,7 +3,7 @@ namespace Cis.Core;
 /// <summary>
 /// Scalar reference implementation. Each frame owns its buffers and may run independently.
 /// </summary>
-public static class Analyzer
+public static partial class Analyzer
 {
 	// Running population variance, including negative black-corrected samples.
 	struct Moments
@@ -62,7 +62,10 @@ public static class Analyzer
 	static readonly string[] Phases = [ "R", "Gr", "Gb", "B" ];
 	static readonly string[] Channels = [ "R", "G", "B", "Y" ];
 
-	public static AnalysisResult Analyze(Frame frame, Recipe recipe, CancellationToken ct)
+	sealed record Plane(Area Rect, int Masked, int Valid, int Count, sbyte[] Flags, List<Defect> Points, List<string> Errors, double[] Values);
+
+	// Legacy and independent detectors share the exact same neighborhood code.
+	static Plane Detect(Frame frame, Recipe recipe, CancellationToken ct, bool excludeSaturated = false, bool keepValues = false)
 	{
 		// physical region, phase origin and scene-specific settings
 		var width = frame.Width;
@@ -91,7 +94,6 @@ public static class Analyzer
 		var validCount = 0;
 		var candidates = 0;
 		var points = new List<Defect>();
-		var lines = new List<Defect>();
 		var errors = new List<string>();
 		var total = active.Width * active.Height;
 		int Phase(int x, int y) => ((y & 1) * 2 + (x & 1)) ^ phaseXor;
@@ -108,7 +110,7 @@ public static class Analyzer
 			for (var x = active.X; x < active.Right; ++x)
 			{
 				var i = y * width + x;
-				if (flags[i] == -2 || (!raw && frame.HasAlpha && samples[4 * i + 3] < (recipe.Image.IncludePartialAlpha ? 1 : white)))
+				if (flags[i] == -2 || excludeSaturated && raw && samples[i] >= white || (!raw && frame.HasAlpha && samples[4 * i + 3] < (recipe.Image.IncludePartialAlpha ? 1 : white)))
 				{
 					flags[i] = -2;
 					++masked;
@@ -128,7 +130,7 @@ public static class Analyzer
 			var percent = !raw ? recipe.Image.DifferencePercent * white / 100 : null;
 			var edge = !raw ? recipe.Image.EdgeLimitPercent * white / 100 : null;
 			// On uniform areas a median inside the local min/max cannot possibly cross either absolute threshold.
-			var simple = masks.Length == 0 && !frame.HasAlpha && !d.ExcludeSaturatedReferences && !edge.HasValue
+			var simple = !excludeSaturated && masks.Length == 0 && !frame.HasAlpha && !d.ExcludeSaturatedReferences && !edge.HasValue
 				&& d.BrightByChannel is null && d.DarkByChannel is null;
 			var absolute = Math.Min(percent ?? d.BrightDn, percent ?? d.DarkDn);
 			for (var y = active.Y; y < active.Bottom; ++y)
@@ -218,6 +220,27 @@ public static class Analyzer
 
 		}
 
+		return new(active, masked, validCount, candidates, flags, points, errors, keepValues ? values : []);
+	}
+
+	public static AnalysisResult Analyze(Frame frame, Recipe recipe, CancellationToken ct, AnalysisResult? previous = null, Action<string>? reused = null)
+	{
+		if (frame.Raw && recipe.Tests is not null)
+			return AnalyzeTests(frame, recipe, ct, previous, reused);
+
+		var (active, masked, validCount, candidates, flags, points, errors, values) = Detect(frame, recipe, ct, keepValues: true);
+		var lines = new List<Defect>();
+		var width = frame.Width;
+		var height = frame.Height;
+		var layout = frame.Layout;
+		var raw = frame.Raw;
+		var white = layout?.WhiteLevelDn ?? frame.FullScale;
+		var samples = frame.Samples;
+		var total = active.Width * active.Height;
+		var phaseXor = layout?.PhaseXor ?? 0;
+		int Phase(int x, int y) => ((y & 1) * 2 + (x & 1)) ^ phaseXor;
+		var d = raw ? recipe.Detection : recipe.Image.Detection;
+		var detect = raw ? recipe.Scene != "unknown" : recipe.Image.Screen;
 		// classify the mask before measuring optional defect-excluded regions
 		var counts = Classify(width, height, active, raw, phaseXor, d, detect, candidates, flags, points, lines, errors, ct);
 
@@ -318,7 +341,10 @@ public static class Analyzer
 			Saturation = joint is null ? null : (double)joint.Saturated / joint.Count,
 			BlackFraction = joint is null ? null : (double)joint.Black / joint.Count,
 		};
-		return new(metrics, regions, lines);
+		if (!raw)
+			return new(metrics,regions,lines);
+		var normalized = RegionStats.Normalize(regions);
+		return new(metrics with { Corners = Corner.From(normalized) }, normalized, lines);
 	}
 
 
@@ -326,7 +352,7 @@ public static class Analyzer
 	public static AnalysisResult? Reclassify(AnalysisResult source, Recipe old, Recipe next, CancellationToken ct)
 	{
 		var metrics = source.Metrics;
-		if (!metrics.Raw || metrics.Error.Length != 0 || metrics.SummaryOnly || metrics.Detectable != metrics.Total
+		if (old.Tests is not null || next.Tests is not null || !metrics.Raw || metrics.Error.Length != 0 || metrics.SummaryOnly || metrics.Detectable != metrics.Total
 			|| metrics.Masked != 0 || next.ExcludeDefectsFromStats || old.Scene != "flat")
 			return null;
 
@@ -360,7 +386,7 @@ public static class Analyzer
 			b, true, points.Count, flags, points, objects, errors, ct);
 		var updated = counts with
 		{
-			Bits = metrics.Bits, Error = string.Join("，", errors), Total = metrics.Total, Detectable = metrics.Detectable,
+			Corners = metrics.Corners, Bits = metrics.Bits, Error = string.Join("，", errors), Total = metrics.Total, Detectable = metrics.Detectable,
 			Mean = metrics.Mean, Sdv = metrics.Sdv, Channels = metrics.Channels,
 			Rg = metrics.Rg, Bg = metrics.Bg, GrGb = metrics.GrGb, Saturation = metrics.Saturation, BlackFraction = metrics.BlackFraction,
 		};
@@ -370,7 +396,7 @@ public static class Analyzer
 
 	// Line and connected component classification is shared by full analysis and cached parameter changes.
 	static Measurement Classify(int width, int height, Area active, bool raw, int phaseXor, Detection d, bool detect, int candidates,
-		sbyte[] flags, List<Defect> points, List<Defect> lines, List<string> errors, CancellationToken ct)
+		sbyte[] flags, List<Defect> points, List<Defect> lines, List<string> errors, CancellationToken ct, bool onlyLines = false, IReadOnlyList<Defect>? knownLines = null)
 	{
 		int Phase(int x, int y) => ((y & 1) * 2 + (x & 1)) ^ phaseXor;
 		var rows = 0;
@@ -446,8 +472,24 @@ public static class Analyzer
 				errors.Add($"{(column ? "列" : "行")} {firstMissing} 等 {missing} 条有效数不足");
 			return count;
 		}
-		rows = FindLines(false, d.Line, badRows);
-		columns = FindLines(true, columnRules, badColumns);
+		if (knownLines is null)
+		{
+			rows = FindLines(false, d.Line, badRows);
+			columns = FindLines(true, columnRules, badColumns);
+		}
+		else
+		{
+			foreach (var line in knownLines)
+			{
+				if (line.Kind == "row")
+					badRows[line.Y] = true;
+				else
+					badColumns[line.X] = true;
+			}
+		}
+		if (onlyLines)
+			return new Measurement { Raw = raw, Width = width, Height = height, Bits = 0,
+				Rows = d.Line.Enabled ? rows : null, Columns = columnRules.Enabled ? columns : null, Longest = longest };
 
 		// subtract the union only once; remember each pixel's membership for review
 		if (candidates > DetailLimit)

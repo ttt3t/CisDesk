@@ -24,7 +24,7 @@ sealed partial class AnalysisWindow
 	string selectionKey = "";
 
 	static bool Category(string key) => key is "Resolution" or "SceneGroup" or "Extension" or "Status" or "Site" or "Type"
-		or "Compared" or "LayoutSource" or "SceneSource" or "LayoutState" or "RuleName" or "Previous" or "Label" or "DetectedFormat" or "Confidence" or "Bits";
+		or "Compared" or "LayoutSource" or "SceneSource" or "LayoutState" or "RuleName" or "Previous" or "Label" or "DetectedFormat" or "Confidence" or "Bits" or "WorstCorner";
 	static bool FreeText(string key) => key is "FileName" or "RelativePath" or "Note" or "Reason" or "SampleId" or "Lot" or "Wafer";
 
 	// A single line leaves the full header available as a right-click target.
@@ -172,7 +172,7 @@ sealed partial class AnalysisWindow
 				{
 					if (!text && expression.Length > 0)
 					{
-						var condition = ColumnCondition.Parse(expression, key is not ("Rg" or "Bg" or "GrGb" or "Mean" or "Sdv" or "Saturation" or "ScanMean" or "CutDn" or "ScanSaturation"));
+						var condition = ColumnCondition.Parse(expression, key is not ("CsRgMin" or "CsRgMax" or "CsBgMin" or "CsBgMax" or "Rg" or "Bg" or "GrGb" or "Mean" or "Sdv" or "Saturation" or "ScanMean" or "CutDn" or "ScanSaturation"));
 						if (key == "Rg")
 						{
 							if (condition.Op is "inside" or "outside")

@@ -1,0 +1,163 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:cis="using:Carina.PixelViewer.Cis" x:Class="Carina.PixelViewer.Cis.RecipeEditor"
+        Title="分组与方案" Width="1220" Height="872" MinWidth="740" MinHeight="510"
+        WindowStartupLocation="CenterOwner" RequestedThemeVariant="Light" Background="#F3F6FA"
+        FontFamily="Microsoft YaHei UI, Segoe UI, sans-serif" FontSize="12" Foreground="#213755">
+  <Window.Styles>
+    <Style Selector="Button">
+      <Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="9,3"/><Setter Property="MinHeight" Value="26"/>
+      <Setter Property="Background" Value="#F5F8FC"/><Setter Property="BorderBrush" Value="#CFDBEA"/>
+      <Setter Property="Foreground" Value="#24456C"/><Setter Property="CornerRadius" Value="3"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.active">
+      <Setter Property="Background" Value="#E4EEFE"/><Setter Property="Foreground" Value="#114DA7"/>
+      <Setter Property="BorderBrush" Value="#94B8EB"/><Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="#195ABB"/><Setter Property="Foreground" Value="White"/>
+      <Setter Property="Padding" Value="14,5"/><Setter Property="BorderBrush" Value="#195ABB"/>
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="5,2"/><Setter Property="MinHeight" Value="26"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="BorderBrush" Value="#C2D1E3"/>
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="5,1"/><Setter Property="MinHeight" Value="26"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="BorderBrush" Value="#C2D1E3"/>
+    </Style>
+    <Style Selector="CheckBox">
+      <Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="4,0"/><Setter Property="MinHeight" Value="25"/>
+    </Style>
+    <Style Selector="Border.panel">
+      <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#D4DEEC"/>
+      <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="12,10"/>
+    </Style>
+    <Style Selector="TextBlock.title">
+      <Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <Border Background="White" Padding="14,9" BorderBrush="#DAE2ED" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Button Name="FileTask" Content="文件与解析"/>
+          <Button Name="TestTask" Content="测试参数"/>
+          <Button Name="More" Content="更多 ▾"/>
+        </StackPanel>
+        <TextBlock Name="PlanTitle" Grid.Column="1" Margin="16,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontWeight="SemiBold"/>
+        <Button Name="Restore" Grid.Column="2" Content="恢复上次未完成编辑" IsVisible="False"/>
+      </Grid>
+    </Border>
+    <StackPanel Grid.Row="1" Margin="14,8" Spacing="6">
+      <Grid ColumnDefinitions="Auto,185,Auto,*,Auto,114" ColumnSpacing="7">
+        <TextBlock Text="目标范围" VerticalAlignment="Center"/>
+        <ComboBox Name="ScopeChoice" Grid.Column="1" HorizontalAlignment="Stretch"/>
+        <TextBlock Grid.Column="2" Text="样本" VerticalAlignment="Center"/>
+        <ComboBox Grid.Column="3" Name="Sample" HorizontalAlignment="Stretch"/>
+        <TextBlock Grid.Column="4" Text="帧" VerticalAlignment="Center"/>
+        <ComboBox Grid.Column="5" Name="SampleFrame" HorizontalAlignment="Stretch"/>
+      </Grid>
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Name="ScopeSummary" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#175B82"/>
+        <Button Grid.Column="1" Name="Reasons" Content="查看明细"/>
+      </Grid>
+    </StackPanel>
+    <Grid Name="Columns" Grid.Row="2" Margin="12,0,12,8" ColumnDefinitions="*,318" ColumnSpacing="9">
+      <ScrollViewer Name="Scroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Grid>
+          <StackPanel Name="FilesBody" Spacing="8">
+            <Border Classes="panel">
+              <StackPanel Spacing="9">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Name="LayoutTask" Content="解析模板"/><Button Name="SceneTask" Content="场景"/>
+                  <ComboBox Name="Purpose" Width="163"/>
+                </StackPanel>
+                <StackPanel Name="LayoutPanel" Spacing="6">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                    <TextBlock Text="识别候选" VerticalAlignment="Center"/>
+                    <ComboBox Name="Candidates" Grid.Column="1" HorizontalAlignment="Stretch"/>
+                    <Button Grid.Column="2" Name="Adopt" Content="采用此候选"/>
+                  </Grid>
+                  <TextBlock Name="LayoutHint" TextWrapping="Wrap" Foreground="#47617F"/>
+                  <WrapPanel Name="LayoutFields"/>
+                </StackPanel>
+                <StackPanel Name="ScenePanel" Spacing="9">
+                  <TextBlock Classes="title" Text="场景来源"/>
+                  <ComboBox Name="Scene" Width="245"/>
+                  <TextBlock Text="按均值确认时跳过手工锁定、清单、低置信和无均值文件。此操作只更新场景。" TextWrapping="Wrap"/>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <Border Classes="panel">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="title" Text="应用前核对"/>
+                <TextBlock Name="ChangeSummary" TextWrapping="Wrap" LineHeight="21"/>
+                <WrapPanel>
+                  <Button Name="Reidentify" Content="重新识别" Margin="0,0,6,0"/>
+                  <Button Name="Undo" Content="撤销最近分组操作"/>
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+          <StackPanel Name="TestsBody" Spacing="8">
+            <Border Classes="panel">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                  <TextBlock Classes="title" Text="测试方案" VerticalAlignment="Center"/>
+                  <TextBox Name="PlanName" Grid.Column="1"/>
+                  <Button Name="Versions" Grid.Column="2" Content="方案修订 ▾"/>
+                </Grid>
+                <TextBlock Name="TestHint" TextWrapping="Wrap" Foreground="#496786"/>
+                <StackPanel Name="Overview"/>
+                <WrapPanel>
+                  <CheckBox Name="AutoTrial" Content="改动后自动试算" IsChecked="True" Margin="0,0,12,0"/>
+                  <CheckBox Name="UseMean" Content="本次按均值分场" Margin="0,0,12,0"/>
+                  <CheckBox Name="Simulate" Content="仅此次模拟新解析"/>
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+            <Border Classes="panel">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="5">
+                  <TextBlock Classes="title" Name="ItemTitle" VerticalAlignment="Center"/>
+                  <Button Name="CopyBlack" Grid.Column="1" Content="复制黑电平…"/>
+                  <Button Name="Channels" Grid.Column="2" Content="分通道…"/>
+                  <Button Name="Images" Grid.Column="3" Content="普通图像"/>
+                </Grid>
+                <StackPanel Name="TestFields"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Grid>
+      </ScrollViewer>
+      <Border Grid.Column="1" Name="PreviewPanel" Classes="panel">
+        <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
+          <TextBlock Name="TrialTitle" Classes="title" Text="样本预览"/>
+          <TextBlock Grid.Row="1" Name="Source" TextWrapping="Wrap" Margin="0,5,0,8" Foreground="#496482"/>
+          <Border Grid.Row="2" Background="#172639" ClipToBounds="True" MinHeight="92">
+            <cis:FrameCanvas Name="TrialCanvas"/>
+          </Border>
+          <TextBlock Grid.Row="3" Name="TrialValue" Margin="0,8,0,6" TextWrapping="Wrap" LineHeight="19" Foreground="#194A77"/>
+          <Button Grid.Row="4" Name="Inspect" Content="区域坐标与计算明细" HorizontalAlignment="Stretch"/>
+        </Grid>
+      </Border>
+    </Grid>
+    <Border Grid.Row="3" Background="White" BorderBrush="#D6DFE9" BorderThickness="0,1,0,0" Padding="14,8">
+      <StackPanel Spacing="5">
+        <Grid Name="CompactPanel" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+          <TextBlock Name="CompactResult" TextWrapping="Wrap" Foreground="#164E8C" MaxLines="2"/>
+          <Button Grid.Column="1" Name="CompactInspect" Content="计算明细"/>
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock Name="Feedback" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#006C63" MaxLines="3"/>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+            <Button Name="CloseEditor" Content="关闭"/>
+            <Button Name="Preview" Content="预览变化"/>
+            <Button Name="Primary" Classes="primary"/>
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

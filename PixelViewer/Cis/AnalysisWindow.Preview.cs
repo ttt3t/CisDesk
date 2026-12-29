@@ -100,7 +100,7 @@ sealed partial class AnalysisWindow
 		var hint = this.Get<TextBlock>("MapHint");
 		grid.Children.Clear();
 		hint.Text = "需要已完成的网格测量和有效的中心区域。";
-		if (this.result is not { } measured || this.displayedRecipe is not { Grid: > 0 } recipe)
+		if (this.result is not { } measured || this.displayedRecipe is not { } recipe)
 			return;
 		var kind = this.Get<ComboBox>("MapKind").SelectedIndex;
 		double? Value(RegionStats? region) => kind switch
@@ -108,7 +108,9 @@ sealed partial class AnalysisWindow
 			1 => region?.Rg, 2 => region?.Bg, 3 => region?.GrGb, _ => region?.Channels.LastOrDefault()?.Mean,
 		};
 		var center = Value(measured.Regions.FirstOrDefault(r => r.Name == "Center"));
-		var size = recipe.Grid;
+		var size = measured.Metrics.Raw ? recipe.Tests?.ColorShading.Grid ?? recipe.Grid : recipe.Grid;
+		if (size == 0)
+			return;
 		var defs = string.Join(",", Enumerable.Repeat("*", size));
 		grid.ColumnDefinitions = new(defs);
 		grid.RowDefinitions = new(defs);
@@ -118,7 +120,8 @@ sealed partial class AnalysisWindow
 			for (var x = 0; x < size; ++x)
 			{
 				var region = measured.Regions.FirstOrDefault(r => r.Name == $"G{y + 1}.{x + 1}");
-				var ratio = center > 0 ? Value(region) / center : null;
+				var ratio = kind switch { 1 => region?.RegionOverCenterRg, 2 => region?.RegionOverCenterBg,
+					_ => RegionStats.OverCenter(Value(region),center) };
 				var scale = Math.Clamp((ratio.GetValueOrDefault() - 1) * 5, -1, 1);
 				var color = Color.FromRgb((byte)(246 + Math.Min(0, scale) * 132), (byte)(247 - Math.Abs(scale) * 82),
 					(byte)(249 - Math.Max(0, scale) * 152));
@@ -162,6 +165,11 @@ sealed partial class AnalysisWindow
 			}
 			catch (OperationCanceledException) when (token.IsCancellationRequested)
 			{
+				return;
+			}
+			catch (InvalidOperationException ex)
+			{
+				this.Get<TextBlock>("ProfileRange").Text = ex.Message;
 				return;
 			}
 		}
@@ -212,6 +220,8 @@ sealed partial class AnalysisWindow
 		this.frameIndex = index;
 		this.loading = true;
 		this.Get<TextBlock>("FileName").Text = row?.Name ?? "图像复核";
+		if (this.full)
+			this.Title = $"CIS Desk   ·   独立大图   ·   {row?.Name}";
 		this.Get<TextBlock>("ImageInfo").Text = "";
 		this.Get<TextBlock>("PixelInfo").Text = row?.Reason ?? "";
 		this.Get<TextBox>("Matrix").Text = "";
@@ -274,7 +284,7 @@ sealed partial class AnalysisWindow
 			this.Get<ListBox>("Changes").ItemsSource = this.differences.Select(c => $"{c.Change}  {ObjectText(c.Object)}  {c.MatchingClusters}").ToArray();
 			this.Get<TextBox>("Stats").Text = row.RunId == 0 && row.Raw
 				? $"{row.LayoutSource}   {row.DetectedFormat}   {row.Size}   {row.Bits} bit\n{row.SceneGroup} · {row.SceneSource}   置信度 {row.Confidence}\n{row.Evidence}\n饱和率 {row.ScanSaturation:P3}\n全图均值取解包后原始 DN。自动识别仅供浏览与分组。"
-				: Describe(history.measured, row.Reason);
+				: Describe(history.measured, history.plan,history.frames.FirstOrDefault(f=>f.Index==index)?.Verdict.Reason ?? row.Reason);
 			this.UpdateHeatmap();
 			this.FillObjects();
 			this.loading = false;
@@ -365,7 +375,7 @@ sealed partial class AnalysisWindow
 
 	internal Task JumpAsync(ResultRow row, int mode) => this.PreviewAsync(row, 0, mode);
 
-	static string Describe(AnalysisResult? result, string reason)
+	internal static string Describe(AnalysisResult? result, Recipe plan, string reason)
 	{
 		if (result is null)
 			return reason.Length == 0 ? "当前版本没有测量结果。" : reason;
@@ -376,17 +386,33 @@ sealed partial class AnalysisWindow
 		s.AppendLine($"{(m.Raw ? "扣黑 DN" : m.Space)} · 区域 {m.Total} · 屏蔽 {m.Masked} · 可测 {m.Detectable?.ToString() ?? "—"}");
 		foreach (var c in m.Channels)
 			s.AppendLine($"{c.Channel}    n={c.Count}    μ={c.Mean:F3}    σ={c.Sdv:F3}    [{c.Min:F1}, {c.Max:F1}]");
-		var center = result.Regions.FirstOrDefault(r => r.Name == "Center");
-		static string Num(double? v) => v?.ToString("F4", CultureInfo.InvariantCulture) ?? "—";
+		static string Num(double? v) => v?.ToString("F6", CultureInfo.InvariantCulture) ?? "—";
+		if (m.Raw && plan.Input is { } layout)
+		{
+			var tests = plan.Upgrade().Tests!;
+			string Black(TestSettings item) => (item.Black.Dn is null ? "跟随文件 " : "独立 ") + string.Join(",",item.Black.Dn ?? layout.BlackLevelDn);
+			s.AppendLine($"Ratio   ·   {Black(tests.Ratio)} DN");
+			s.AppendLine($"R/G {Num(m.Rg)}    B/G {Num(m.Bg)}    Gr/Gb {Num(m.GrGb)}");
+			s.AppendLine($"Color Shading   ·   各角 ÷ 中心   ·   {Black(tests.ColorShading)} DN");
+			if (plan.Tests is null)
+				s.AppendLine(m.Corners.Length == 4 && m.Corners.All(c => c.Rg.HasValue && c.Bg.HasValue) ? "由历史区域色比派生，原判定保留" : "缺少区域色比，需要补算");
+			foreach (var r in result.Regions.Where(r => r.Name is "Center" or "TL" or "TR" or "BL" or "BR"))
+			{
+				var corner = m.Corners.FirstOrDefault(c => c.Name == r.Name);
+				var status = corner?.Check(tests.ColorShading.Limits).Status;
+				if (tests.ColorShading.Mode != "judge" && status != "无效")
+					status = "仅统计";
+				s.AppendLine($"{r.Name}  R/G {Num(r.Rg)}  B/G {Num(r.Bg)}   {status} {r.Error}");
+				s.AppendLine($"    CS_RG {Num(r.RegionOverCenterRg)}    CS_BG {Num(r.RegionOverCenterBg)}");
+			}
+			foreach (var error in m.ItemErrors)
+				s.AppendLine($"{error.Key}  ·  {error.Value}");
+		}
 		foreach (var r in result.Regions)
 		{
 			s.AppendLine($"{r.Name}  ({r.Rect.X},{r.Rect.Y})  {r.Rect.Width}×{r.Rect.Height}    μ {Num(r.Channels.LastOrDefault()?.Mean)}");
 			if (m.Raw)
-			{
-				s.AppendLine($"R/G {Num(r.Rg)}   B/G {Num(r.Bg)}   Gr/Gb {Num(r.GrGb)}");
-				if (r.Name is "TL" or "TR" or "BL" or "BR")
-					s.AppendLine($"中心/角   R/G {Num(r.Rg > 0 ? center?.Rg / r.Rg : null)}   B/G {Num(r.Bg > 0 ? center?.Bg / r.Bg : null)}");
-			}
+				s.AppendLine(string.Join("  ",r.Channels.Take(4).Select(c => $"{c.Channel} {c.Mean:F2} ({c.Count})")));
 		}
 		return s.ToString();
 	}
@@ -436,10 +462,16 @@ sealed partial class AnalysisWindow
 		else if (f.Layout is { } l)
 		{
 			var phase = f.Phase(x, y);
-			var value = v - l.BlackLevelDn[phase];
-			if (this.displayedRecipe?.ClipBlack == true)
-				value = Math.Max(0, value);
-			info += $"{new[] { "R", "Gr", "Gb", "B" }[phase]}  DN {v}  扣黑 {value}";
+			info += $"{new[] { "R", "Gr", "Gb", "B" }[phase]}  原始 DN {v}";
+			var tests = this.displayedRecipe?.Upgrade().Tests;
+			if (tests is not null)
+			{
+				foreach (var (label,item) in new[] { ("Ratio",tests.Ratio), ("Shading",tests.ColorShading) })
+				{
+					var black = (item.Black.Dn ?? l.BlackLevelDn)[phase];
+					info += $"   {label} 扣 {black} → {(item.ClipBlack ? Math.Max(0,v-black) : v-black)}";
+				}
+			}
 		}
 		else
 		{

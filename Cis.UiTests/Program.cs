@@ -7,6 +7,8 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Carina.PixelViewer.Cis;
 using Cis.Core;
+using Cis.Batch;
+using static Cis.Tests.ColorVector;
 using Cis.Storage;
 
 namespace Cis.UiTests;
@@ -77,6 +79,166 @@ static class Program
 		static void Click(Control parent, string name) => parent.GetVisualDescendants().OfType<Button>()
 			.Single(b => b.Content as string == name).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
+		static void PressButton(Window dialog,string id) => Field<Button>(dialog,id).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+		static T Field<T>(Window dialog,string id) where T:Control => dialog.GetVisualDescendants().OfType<T>().Single(c=>c.Name==id);
+
+		if (folderToInspect is not null && File.Exists(Path.Combine(folderToInspect,"catalog.sqlite")))
+		{
+			var clone = Directory.CreateDirectory(Path.Combine(output,"legacy-copy-"+Guid.NewGuid().ToString("N"))).FullName;
+			File.Copy(Path.Combine(folderToInspect,"catalog.sqlite"),Path.Combine(clone,"catalog.sqlite"));
+			using var migrated = new Catalog(clone);
+			var oldRuns = migrated.Runs();
+			var plan = migrated.CurrentPlan();
+			Check(plan.SchemaVersion==2 && plan.Revision>0,"Expected migrated plan");
+			var selection = migrated.Query(oldRuns[0].Id,new(),0,-1).Rows;
+			var colors = selection.Where(r=>r.SceneGroup=="Light" && r.Frames>0).ToArray();
+			Check(colors.Length>0 && colors.All(r=>r.CsRgMax.HasValue),"Could not reconstruct historical ROI ratios.");
+			var target = Exporter.Export(migrated,oldRuns[0].Id,new(),selection,false,false,CancellationToken.None);
+			Console.WriteLine($"Copy {clone} · {oldRuns.Count} runs, {colors.Length} derived color summaries. New export {target}");
+			return;
+		}
+		if (folderToInspect == "--review")
+		{
+			var directory = Directory.CreateDirectory(Path.Combine(output,"group-"+Guid.NewGuid().ToString("N"))).FullName;
+			var source = Directory.CreateDirectory(Path.Combine(directory,"RAW")).FullName;
+			var plan = Recipe.NewProject() with { RecipeId="亮场复核 · 10 bit", Scene="flat",
+				Tests=new TestSuite { Ratio=new() { Mode="judge", Black=new("override",[64,64,64,64]),Limits=new() { RgMin=.76,RgMax=.82,BgMin=.68,BgMax=.72 } },
+					ColorShading=new() { Mode="judge", Black=new("override",[16,16,16,16]), Limits=new(){RgMin=.90,RgMax=1.1091,BgMin=.92,BgMax=1.08} } } };
+			var template=Raw with {FrameCount=3};
+			var vector=Vector();
+			var path=Path.Combine(source,"Light_01_80x80.raw");
+			using (var writer=new BinaryWriter(File.Create(path)))
+			{
+				for (var frame=0;frame<3;++frame)
+				foreach (var v in vector.Samples)
+					writer.Write((ushort)(v+2-frame));
+			}
+			for (var i=2;i<=126;++i)
+			{
+				var target=Path.Combine(source,$"Light_{i:D3}_80x80.raw");
+				if (i>28)
+				{
+					File.Copy(path,target);
+					continue;
+				}
+				using var writer=new BinaryWriter(File.Create(target));
+				for (var frame=0;frame<3;++frame)
+				foreach (var v in vector.Samples)
+					writer.Write((ushort)(v+2-frame+(i*7%15)-3));
+			}
+			File.WriteAllBytes(Path.Combine(source,"Short_127.raw"),new byte[700]);
+			File.WriteAllBytes(Path.Combine(source,"Short_128.raw"),new byte[700]);
+			var caseFolder=Path.Combine(directory,"色比验证");
+			using (var db=new Catalog(caseFolder))
+			{
+				db.SetDefault(template);
+				var current=db.SaveTests(plan);
+				new Library(db).Import([source],null,CancellationToken.None);
+				var all=db.Query(0,new(),0,-1).Rows;
+				db.Confirm(all,null,"flat");
+				all=db.Query(0,new(),0,-1).Rows;
+				foreach(var item in all.Where(r=>r.Bytes>700 && !r.Name.Contains("_01_")).Take(4))
+					db.Confirm([item],template,null,true);
+				var files=db.Query(0,new(),0,-1).Rows.Where(r=>r.Bytes>700).OrderByDescending(r=>r.Name.Contains("_01_")).ThenBy(r=>r.Name).Take(28).ToList();
+				var id=db.Begin(current,files,0);
+				using var engine=new BatchEngine(db);
+				await engine.RunAsync(id,1,null,CancellationToken.None);
+				var outputRows=db.Query(id,new()).Rows;
+				Check(outputRows.Any(r=>r.Name.Contains("_01_") && r.WorstCorner=="TL" && r.Colors!.Worst!.Frame==2 && r.Status=="FAIL"),"No frame 3 worst corner");
+				var export=Exporter.Export(db,id,new(),outputRows,false,false,CancellationToken.None);
+				Console.WriteLine("Synthetic export " + export);
+			}
+			var review = new AnalysisWindow(null,caseFolder,output) { Width=1830,Height=940 };
+			review.Show();
+			await Task.Delay(1200);
+			var grid=review.Get<DataGrid>("Grid");
+			var first=grid.ItemsSource.Cast<ResultRow>().First(r=>r.Name.Contains("_01_"));
+			grid.SelectedItem=first;
+			foreach (var column in grid.Columns)
+				column.IsVisible=column.Tag is "FileName" or "Resolution" or "SceneGroup" or "Rg" or "Bg" or "Status" or "CsRgMin" or "CsRgMax" or "CsBgMin" or "CsBgMax" or "WorstCorner";
+			await review.PreviewAsync(first,2);
+			review.Get<TabControl>("Details").SelectedIndex=2;
+			await ShotAsync(review,"01-results");
+			PressButton(review,"Recognize");
+			await Task.Delay(600);
+			var edit=review.OwnedWindows.OfType<RecipeEditor>().Single();
+			edit.Get<ComboBox>("ScopeChoice").SelectedIndex=6;
+			await Task.Delay(650);
+			await ShotAsync(edit,"02-group");
+			Check(edit.Get<Button>("Primary").Content as string == "应用解析到 122 个文件","Incorrect scope: "+edit.Get<TextBlock>("ScopeSummary").Text);
+			PressButton(edit,"TestTask");
+			PressButton(edit,"Select.colorShading");
+			var blc=Field<TextBox>(edit,"tests.colorShading.black");
+			blc.Text="";
+			Check(!edit.Get<Button>("Primary").IsEnabled,"Blank BLC must not turn into zero");
+			blc.Text="1023";
+			Check(!edit.Get<Button>("Primary").IsEnabled,"White level accepted as black");
+			blc.Text="0";
+			Check(edit.Get<Button>("Primary").IsEnabled,"Explicit zero BLC rejected");
+			blc.Focus();
+			blc.Text="6";
+			blc.Text="64";
+			edit.Get<ComboBox>("SampleFrame").SelectedIndex=1;
+			blc.Text="16";
+			edit.Get<ComboBox>("SampleFrame").SelectedIndex=2;
+			await Task.Delay(750);
+			await ShotAsync(edit,"03-shading");
+			var comparison=edit.Get<TextBlock>("TrialValue").Text!;
+			Check(comparison.Contains("1.109179") && comparison.Contains("0.790000") && edit.Get<TextBlock>("Source").Text!.Contains("帧 3"),
+				"Frame preview mismatch "+comparison+" "+edit.Get<TextBlock>("Feedback").Text);
+			PressButton(edit,"Select.ratio");
+			await ShotAsync(edit,"04-ratio");
+			PressButton(edit,"Select.badLine");
+			edit.Get<ScrollViewer>("Scroller").ScrollToEnd();
+			await ShotAsync(edit,"05-line");
+			edit.Width=1030;
+			edit.Height=620;
+			PressButton(edit,"Select.colorShading");
+			edit.Get<ScrollViewer>("Scroller").ScrollToHome();
+			foreach (var dpi in new[] {1d,1.25,1.5})
+			{
+				edit.SetRenderScaling(dpi);
+				await ShotAsync(edit,$"compact-{dpi}");
+				var apply=edit.Get<Button>("Primary");
+				var corner=apply.TranslatePoint(new Point(apply.Bounds.Width,apply.Bounds.Height),edit)!.Value;
+				Check(corner.X<=edit.Bounds.Width+1 && corner.Y<=edit.Bounds.Height+1,"Primary clipped");
+			}
+			blc.Text="32";
+			edit.Close();
+			await Task.Delay(250);
+			Click(edit.OwnedWindows.OfType<DeskDialog>().Single(),"保留编辑稍后继续");
+			await Task.Delay(450);
+			Check(review.Project!.CurrentPlan().Tests!.ColorShading.Black.Dn![0]==16,"Unsubmitted draft took effect");
+			PressButton(review,"DraftName");
+			await Task.Delay(450);
+			var restored=review.OwnedWindows.OfType<RecipeEditor>().Single();
+			PressButton(restored,"Restore");
+			Check(Field<TextBox>(restored,"tests.colorShading.black").Text=="32","Draft was not recovered");
+			restored.Close();
+			await Task.Delay(250);
+			Click(restored.OwnedWindows.OfType<DeskDialog>().Single(),"放弃未提交修改");
+			await Task.Delay(400);
+			await review.OpenFullAsync();
+			var large=review.Viewers.Single();
+			Check(large.Get<ComboBox>("Frames").SelectedIndex==2, "Detached frame lost after closing editor");
+			large.Get<TabControl>("Details").SelectedIndex=2;
+			PressButton(large,"LayerMenu");
+			await Task.Delay(220);
+			var layerDialog = large.OwnedWindows.OfType<DeskDialog>().Single();
+			foreach (var layer in layerDialog.GetVisualDescendants().OfType<CheckBox>())
+				layer.IsChecked = layer.Content is "ROI" or "编号";
+			Click(layerDialog,"确定");
+			await Task.Delay(180);
+			large.Get<CheckBox>("Marks").IsChecked = true;
+			await ShotAsync(large,"06-large");
+			large.Get<TabControl>("Details").SelectedIndex=6;
+			large.Get<ComboBox>("MapKind").SelectedIndex=1;
+			await ShotAsync(large,"07-grid");
+			large.Close();
+			review.Close();
+			return;
+		}
+
 		if (folderToInspect is not null)
 		{
 			window.Width = 1120;
@@ -143,7 +305,7 @@ static class Program
 			inspection.Height = 1080;
 			inspection.Get<Button>("Recognize").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 			await Task.Delay(1800);
-			var grouping = inspection.OwnedWindows.OfType<DeskDialog>().Single();
+			var grouping = inspection.OwnedWindows.OfType<RecipeEditor>().Single();
 			await ShotAsync(grouping, "folder-group");
 			grouping.Close();
 			var menu = await FilterAsync(inspection, "SceneGroup");
@@ -176,15 +338,29 @@ static class Program
 		tabs.SelectedIndex = 0;
 		window.Get<Button>("Recognize").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 		await Task.Delay(700);
-		var recognition = window.OwnedWindows.OfType<DeskDialog>().Single();
+		var recognition = window.OwnedWindows.OfType<RecipeEditor>().Single();
 		await ShotAsync(recognition, "recognition");
-		Check(recognition.GetVisualDescendants().OfType<FrameCanvas>().Any(), "Group preview did not render.");
-		var mergedTabs = recognition.GetVisualDescendants().OfType<TabControl>().Single();
-		Check(mergedTabs.ItemCount == 7 && mergedTabs.SelectedIndex == 0, "Missing group tab in recipe editor.");
-		Click(recognition, "填入解析页");
-		await ShotAsync(recognition, "group-layout");
-		Check(mergedTabs.SelectedIndex == 1 && recognition.GetVisualDescendants().OfType<TextBox>().Any(t => t.Text == "96"), "Failed to transfer selected layout.");
+		Check(recognition.Get<ComboBox>("ScopeChoice").SelectedIndex==0,"Must default to one file");
+		Check(recognition.Get<FrameCanvas>("TrialCanvas").Data is not null,"Missing preview");
+		PressButton(recognition,"TestTask");
+		Field<TextBox>(recognition,"tests.ratio.black").Text="64";
+		Field<TextBox>(recognition,"tests.colorShading.black").Text="16";
+		await Task.Delay(800);
+		await ShotAsync(recognition,"tests");
+		Check(recognition.Get<TextBlock>("TrialValue").Text!.Contains("CS_RG"), "No shading comparison: "+recognition.Get<TextBlock>("Feedback").Text);
+		PressButton(recognition,"FileTask");
+		var revisionBefore = catalog.CurrentPlan().Revision;
+		Check(recognition.Get<Button>("Primary").Content as string == "应用解析到 1 个文件","Primary label");
+		PressButton(recognition,"Primary");
+		await Task.Delay(700);
+		Check(recognition.IsVisible && catalog.CurrentPlan().Revision==revisionBefore && catalog.Runs().Count==2,"Layout applied unrelated test edits.");
+		PressButton(recognition,"TestTask");
+		Check(Field<TextBox>(recognition,"tests.colorShading.black").Text=="16","Cross-page edit lost");
+		PressButton(recognition,"Primary");
+		await Task.Delay(600);
+		Check(recognition.IsVisible && catalog.CurrentPlan().Tests!.ColorShading.Black.Dn?[0]==16 && catalog.Runs().Count==2,"Save must not start a run");
 		recognition.Close();
+		await Task.Delay(350);
 		var runs = window.Get<ComboBox>("Runs");
 		runs.SelectedIndex = 2;
 		await Task.Delay(300);
@@ -211,8 +387,10 @@ static class Program
 		Check(window.Get<FrameCanvas>("CanvasB").X == 62, "Column not selected.");
 		Check(window.Get<TextBlock>("PixelInfo").Text?.Contains("64/64") == true, "Column count missing.");
 		await window.OpenFullAsync();
-		await ShotAsync(window, "large");
-		var canvas = window.Get<FrameCanvas>("CanvasB");
+		var viewer = window.Viewers.Single();
+		Check(window.Get<Grid>("ResultsPane").IsVisible && viewer.IsVisible,"Expected separate viewer");
+		await ShotAsync(viewer, "large");
+		var canvas = viewer.Get<FrameCanvas>("CanvasB");
 		canvas.Focus();
 		canvas.OneToOne();
 		Check(Math.Abs(canvas.PhysicalScale - 1) < .0001, "Incorrect 1:1 scale");
@@ -222,14 +400,14 @@ static class Program
 		var initial = canvas.Buffer;
 		void Press(PhysicalKey key)
 		{
-			window.KeyPressQwerty(key, RawInputModifiers.None);
-			window.KeyReleaseQwerty(key, RawInputModifiers.None);
+			viewer.KeyPressQwerty(key, RawInputModifiers.None);
+			viewer.KeyReleaseQwerty(key, RawInputModifiers.None);
 		}
 		Check(!canvas.HideMarks, "Expected markers on defect entry.");
-		window.KeyPressQwerty(PhysicalKey.H, RawInputModifiers.None);
+		viewer.KeyPressQwerty(PhysicalKey.H, RawInputModifiers.None);
 		Check(canvas.HideMarks, "H must suppress marks.");
-		await ShotAsync(window, "hidden");
-		window.KeyReleaseQwerty(PhysicalKey.H, RawInputModifiers.None);
+		await ShotAsync(viewer, "hidden");
+		viewer.KeyReleaseQwerty(PhysicalKey.H, RawInputModifiers.None);
 		Check(!canvas.HideMarks, "H release did not restore preference.");
 		Press(PhysicalKey.M);
 		Press(PhysicalKey.H);
@@ -237,7 +415,7 @@ static class Program
 		var seen = new HashSet<(bool, bool, bool)>();
 		for (var n = 0; n < 8; ++n)
 		{
-			seen.Add((!canvas.HideMarks,window.Get<CheckBox>("Color").IsChecked == true,window.Get<CheckBox>("Demosaic").IsChecked == true));
+			seen.Add((!canvas.HideMarks,viewer.Get<CheckBox>("Color").IsChecked == true,viewer.Get<CheckBox>("Demosaic").IsChecked == true));
 			Press(n % 2 == 0 ? PhysicalKey.M : n % 4 == 1 ? PhysicalKey.C : PhysicalKey.D);
 			await Task.Delay(90);
 			Check(canvas.Data == original && canvas.PhysicalScale == scale && canvas.X == 62, "Switching modes moved the view.");
@@ -246,7 +424,12 @@ static class Program
 		canvas.Export(Path.Combine(output,"clean.png"),false);
 		canvas.Export(Path.Combine(output,"marked.png"),true);
 		Check(!File.ReadAllBytes(Path.Combine(output,"clean.png")).SequenceEqual(File.ReadAllBytes(Path.Combine(output,"marked.png"))), "Overlay export does not differ.");
-		await window.OpenFullAsync();
+		table.SelectedItem = table.ItemsSource.Cast<ResultRow>().First(r=>r.Name=="A0.raw");
+		await Task.Delay(420);
+		Check(canvas.Data==original && canvas.X==62,"Main selection changed the detached viewer.");
+		viewer.Close();
+		Check(window.IsVisible && window.Viewers.Count==0 && window.Project!.Runs().Count==2,"Viewer closed project.");
+		canvas = window.Get<FrameCanvas>("CanvasB");
 		window.Get<CheckBox>("Demosaic").IsChecked = false;
 		table.SelectedItem = table.ItemsSource.Cast<ResultRow>().First(r => r.Name == "wall.jpg");
 		await Task.Delay(350);
@@ -256,22 +439,8 @@ static class Program
 		Check(!window.Get<CheckBox>("Color").IsEnabled && canvas.Data?.Bits == 16, "Gray16 controls");
 		table.SelectedItem = row;
 		await Task.Delay(350);
-		Check(window.Get<CheckBox>("Demosaic").IsChecked == false && canvas.HideMarks, "RAW preference lost");
-		var recipe = Recipe.Parse(catalog.Runs().Last().Json);
-		var editor = new RecipeEditor(recipe, null, row);
-		var editing = editor.ShowAsync(window);
-		await ShotAsync(editor.Window, "recipe");
-		var settings = editor.Window.GetVisualDescendants().OfType<TabControl>().Single();
-		settings.SelectedIndex = 1;
-		await ShotAsync(editor.Window, "thresholds");
-		settings.SelectedIndex = 3;
-		await ShotAsync(editor.Window, "limits");
-		var button = editor.Window.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "保存草稿");
-		button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-		await Task.Delay(100);
-		Check(editing.IsCompleted, "Recipe validation failed.");
-		var saved = (await editing).Recipe!;
-		Check(saved.MeasurementKey(true) == recipe.MeasurementKey(true), "Recipe changed on save. " + saved.Serialize() + " vs " + recipe.Serialize());
+		Check(window.Get<CheckBox>("Demosaic").IsChecked == false,"RAW preference lost");
+		Check(catalog.CurrentPlan().Revision==revisionBefore+1,"History replaced the current revision.");
 		for (var i = 0; i < 8; ++i)
 			table.SelectedIndex = i;
 		await Task.Delay(500);
@@ -366,16 +535,20 @@ static class Program
 		Check(again.Get<DataGrid>("Grid").ItemsSource.Cast<ResultRow>().Count(r => r.SceneGroup == "Dark") == 2, "Cutoff lost on reopen.");
 		again.Get<Button>("Recognize").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 		await Task.Delay(700);
-		var settingsDialog = again.OwnedWindows.OfType<DeskDialog>().Single();
-		Click(settingsDialog, "填入解析页");
-		await Task.Delay(200);
-		var cfa = settingsDialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Items.Contains("RGGB"));
-		cfa.SelectedItem = "RGGB";
-		Click(settingsDialog, "绑定解析到本组");
-		await Task.Delay(750);
+		var settingsDialog = again.OwnedWindows.OfType<RecipeEditor>().Single();
+		settingsDialog.Get<ComboBox>("ScopeChoice").SelectedIndex=6;
+		await Task.Delay(350);
+		Field<ComboBox>(settingsDialog,"layout.cfaAtFileOrigin").SelectedIndex=1;
+		Check(settingsDialog.Get<Button>("Primary").Content as string=="应用解析到 3 个文件","Unexpected scope "+settingsDialog.Get<TextBlock>("ScopeSummary").Text);
+		PressButton(settingsDialog,"Primary");
+		await Task.Delay(250);
+		Click(settingsDialog.OwnedWindows.OfType<DeskDialog>().Single(),"应用解析到 3 个文件");
+		await Task.Delay(850);
 		var applied = again.Project!.Query(0, new()).Rows;
 		Check(applied.Count(r => r.Raw && r.Template?.Contains("RGGB") == true) == 3 && applied.Single(r => !r.Raw).Template is null,
 			"Binding missed the selected size group or affected JPEG.");
+		settingsDialog.Close();
+		await Task.Delay(350);
 		again.Close();
 
 		// Recover both the old one-line history and an older local source project.

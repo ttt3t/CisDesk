@@ -3,8 +3,11 @@ namespace Cis.Core;
 /// <summary>
 /// Compact frame metrics, stored separately from position lists and regions.
 /// </summary>
-public sealed record Measurement
+public sealed partial record Measurement
 {
+	public Dictionary<string,string> ItemKeys { get; init; } = [];
+	public Dictionary<string,string> ItemErrors { get; init; } = [];
+	public Corner[] Corners { get; init; } = [];
 	public required bool Raw { get; init; }
 	public required int Width { get; init; }
 	public required int Height { get; init; }
@@ -67,6 +70,7 @@ public sealed record Measurement
 		Check("B/G", this.Bg, limits.BgMin, limits.BgMax);
 		Check("Gr/Gb", this.GrGb, limits.GrGbMin, limits.GrGbMax);
 		Check("均值", this.Mean, limits.MeanMin, limits.MeanMax);
+		Check("SDV", this.Sdv, limits.SdvMin, limits.SdvMax);
 		Check("饱和占比", this.Saturation, null, limits.SaturationMax);
 		var status = missing.Count > 0 ? "无效" : !limits.Enabled ? "仅统计" : failures.Count > 0 ? "FAIL" : "PASS";
 		return new(status, string.Join("，", missing.Concat(failures)));

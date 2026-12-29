@@ -70,7 +70,7 @@ sealed partial class AnalysisWindow
 		var views = this.catalog!.Views();
 		var names = views.Keys.ToArray();
 		var saved = Choice([ "选择保存的筛选", ..names ]);
-		var preset = Choice([ "保持当前列", "混合目录", "点线簇", "色比", "A/B 对比", "重置布局" ]);
+		var preset = Choice([ "保持当前列", "混合目录", "点线簇", "色比复核", "A/B 对比", "重置布局" ]);
 		dialog.Body.Children.Add(Field("列视图", preset, 330));
 		var name = new TextBox { PlaceholderText = "填写名称可保存筛选" };
 		var a = this.ActiveFilter;
@@ -128,7 +128,7 @@ sealed partial class AnalysisWindow
 						{
 							1 => key is "Bits" or "Bytes" or "ScanMean" or "ScanSaturation" or "CutDn" or "Confidence" or "Type" or "LayoutState" or "RawBad" or "RawRows" or "RawColumns" or "ImageBad" or "DetectedFormat",
 							2 => key is "RawBad" or "Isolated" or "RawRows" or "RawColumns" or "Clusters" or "MaxArea" or "Lines" or "Longest",
-							3 => key is "Bg" or "GrGb" or "Mean" or "Sdv" or "Saturation",
+							3 => key is "CsRgMin" or "CsRgMax" or "CsBgMin" or "CsBgMax" or "WorstCorner" or "Bg" or "GrGb" or "Mean" or "Sdv" or "Saturation",
 							4 => key is "Compared" or "DeltaBad" or "DeltaLines" or "DeltaClusters" or "Previous" or "RawBad",
 							_ => true,
 						};
@@ -208,7 +208,7 @@ sealed partial class AnalysisWindow
 			rows.RemoveAll(r => r.Plan is null);
 		if (rows.Count == 0)
 			throw new InvalidOperationException("选定的范围中没有该版本的记录。");
-		var missing = rows.Count(r => r.Raw && r.Template is null && recipe.Input is null);
+		var missing = rows.Count(r => r.Raw && r.Resolve(recipe).Input is null or { CfaAtFileOrigin:"UNKNOWN" });
 		var bytes = rows.Sum(r => r.Bytes);
 		var raw = rows.Count(r => r.Raw);
 		var assigned = rows.Count(r => r.Template is not null);
@@ -217,29 +217,46 @@ sealed partial class AnalysisWindow
 		dialog.Body.Children.Add(Hint($"固定范围   {rows.Count:N0} 个文件    RAW {raw:N0}   普通图像 {rows.Count - raw:N0}\n已绑定模板 {assigned}   待确认 {missing}   {(judge ? "原图读取 0 B" : $"源数据 {bytes / 1048576d:F2} MiB")}"));
 		if (!resume)
 		{
-			var old = prior is null ? new Recipe() : Recipe.Parse(prior.Json);
-			var change = recipe.MeasurementKey(true) != old.MeasurementKey(true) || recipe.MeasurementKey(false) != old.MeasurementKey(false);
+			var old = prior is null ? null : Recipe.Parse(prior.Json);
+			dialog.Body.Children.Add(Hint($"当前分析方案   {recipe.RecipeId}    V{old?.Revision ?? 0} → V{recipe.Revision}   ·   {db.Rules().Length} 条规则保持原版本"));
+			if (judge && rows.Any(r=>r.MeasureKey != r.Resolve(recipe).MeasurementKey(r.Raw)))
+				throw new InvalidOperationException("解析或测量条件已变化，不能仅重判。请重新分析。");
 			if (!judge)
 			{
 				var cached = await Task.Run(() => db.EstimateReuse(rows, recipe));
-				dialog.Body.Children.Add(Hint($"预计可复用首帧 {cached} 个文件，运行时仍校验内容摘要。"));
+				dialog.Body.Children.Add(Hint($"预计首帧可整帧复用 {cached} 个文件。常规运行仍需读取原图核验内容，共 {rows.Count} 个文件。"));
 			}
-			var oldLimits = System.Text.Json.JsonSerializer.SerializeToNode(old.Limits, Recipe.Json)!.AsObject();
-			var newLimits = System.Text.Json.JsonSerializer.SerializeToNode(recipe.Limits, Recipe.Json)!.AsObject();
-			var changes = newLimits.Where(p => p.Value?.ToString() != oldLimits[p.Key]?.ToString())
-				.Select(p => $"{p.Key}   {oldLimits[p.Key]?.ToString() ?? "关闭"} → {p.Value?.ToString() ?? "关闭"}").ToArray();
-			if (changes.Length > 0)
-				dialog.Body.Children.Add(Hint(string.Join("    ", changes)));
-			dialog.Body.Children.Add(Hint($"草稿   {recipe.RecipeId}    场景 {recipe.Scene}    {(judge ? "沿用原测量" : change ? "按新测量条件计算" : "校验内容后复用相同测量")}\n亮差 {old.Detection.BrightDn} → {recipe.Detection.BrightDn} DN    暗差 {old.Detection.DarkDn} → {recipe.Detection.DarkDn} DN    覆盖率 {old.Detection.Line.MinCoverage:P1} → {recipe.Detection.Line.MinCoverage:P1}"));
-			dialog.Body.Children.Add(Hint(recipe.Limits.Enabled ? "RAW 判退已启用，请确认门槛与使用场景。演示数值不代表生产规格。" : "RAW 未设置判退限值，只输出统计。"));
-			if (judge && change)
-				throw new InvalidOperationException("草稿改变了测量条件。请使用“开始分析”，或切回原版本只改规格。");
+			if (old is not null && recipe.Tests is { } current)
+			{
+				var previous = old.Upgrade();
+				var before = previous.Tests!.Keys(previous with { Scene="flat" });
+				var after = current.Keys(recipe with { Scene="flat" });
+				var reuse = new List<string>();
+				foreach (var key in TestSuite.Ids)
+				{
+					var name = TestSuite.Titles[Array.IndexOf(TestSuite.Ids,key)];
+					if (before[key] == after[key])
+					{
+						reuse.Add(name);
+						continue;
+					}
+					static string Black(TestSettings item) => item.Black.Dn is null ? "跟随文件" : string.Join(",",item.Black.Dn)+" DN";
+					var a = Black(previous.Tests.Effective(key));
+					var b = Black(current.Effective(key));
+					dialog.Body.Children.Add(Hint($"{name}   ·   重新测量   "+(a==b ? "检测条件、区域或引用掩膜变化" : $"黑电平 {a} → {b}")));
+				}
+				if (reuse.Count>0)
+					dialog.Body.Children.Add(Hint("亮场测量条件未变   "+string.Join("、",reuse)+"。复用取决于每个文件的实际模板和源修订。"));
+				if (!judge && previous.MeasurementKey(true)==recipe.MeasurementKey(true) && previous.MeasurementKey(false)==recipe.MeasurementKey(false))
+					dialog.Body.Children.Add(Hint("若只改限值，建议使用“仅重判”，不读取原图。"));
+			}
+			dialog.Body.Children.Add(Hint(recipe.Tests is null ? "沿用旧版方案" : "参与判定   "+string.Join("、",TestSuite.Ids.Where(k=>recipe.Tests[k].Mode=="judge").Select(k=>TestSuite.Titles[Array.IndexOf(TestSuite.Ids,k)]))+"   ·   暗场不套用亮场色比限值。"));
 		}
 		var eligible = !resume && !judge ? rows.Count(r => r.MeanScene(recipe) is not null) : 0;
 		var means = new CheckBox
 		{
 			Content = $"本次按均值分场 · {eligible} 张布局匹配且未锁定的 RAW，其余沿用原设置",
-			IsChecked = eligible > 0 && recipe.Scene == "unknown" && !recipe.Limits.Enabled && !recipe.Detection.RelativeEnabled,
+			IsChecked = eligible > 0 && recipe.Scene == "unknown",
 		};
 		if (eligible > 0)
 			dialog.Body.Children.Add(means);
@@ -290,7 +307,7 @@ sealed partial class AnalysisWindow
 		this.runId = id;
 		this.compareId = resume ? prior?.Parent ?? 0 : parent;
 		await this.LoadRunsAsync();
-		this.Message($"#{id} 完成   {watch.Elapsed.TotalSeconds:F2} s   读取原图 {engine.Opened} 次   复用 {engine.Reused} 帧   候选重算 {engine.Reclassified} 帧");
+		this.Message($"#{id} 完成   {watch.Elapsed.TotalSeconds:F2} s   读取原图 {engine.Opened} 次   复用 {engine.Reused} 帧   候选重算 {engine.Reclassified} 帧   {string.Join("  ",engine.ReusedTests.Select(p=>$"{p.Key} 复用 {p.Value}"))}");
 	}
 
 	async Task ToolsAsync()
@@ -299,7 +316,7 @@ sealed partial class AnalysisWindow
 		var roots = db.Roots();
 		var dialog = new DeskDialog("项目工具", 680, 395);
 		var root = Choice(roots.Select(r => r.Path).ToArray());
-		var action = Choice([ "导入元数据清单 CSV", "重新定位根目录", "一致性备份项目", "打开项目目录", "打开导出目录", "新建演示项目", "仅补算缺失 R/G · 使用已存通道均值", "将当前文件所在目录加入项目" ]);
+		var action = Choice([ "导入元数据清单 CSV", "重新定位根目录", "一致性备份项目", "打开项目目录", "打开导出目录", "新建演示项目", "仅补算缺失 R/G · 使用已存通道均值", "将当前文件所在目录加入项目", "导入历史 roi.csv · 从区域色比重建独立报表" ]);
 		dialog.Body.Children.Add(Field("操作", action, 565));
 		dialog.Body.Children.Add(Field("根目录 · 用于清单和重定位", root, 565));
 		dialog.Body.Children.Add(Hint("清单按 relative_path 匹配，可含 lot、wafer、die_x、die_y、site、scene、sample_id 等列。重定位只恢复已核对内容摘要的文件。"));
@@ -350,6 +367,18 @@ sealed partial class AnalysisWindow
 				var updated = await Task.Run(() => db.RestoreRatios(id, ids, CancellationToken.None));
 				this.Message($"已补算 {updated} 条，缺少通道或参考不足的记录保持空值。原图读取 0 次。");
 				break;
+			case 8:
+				var roiFiles = await this.StorageProvider.OpenFilePickerAsync(new() { Title = "选择旧版 roi.csv",AllowMultiple = false });
+				if (roiFiles.FirstOrDefault()?.TryGetLocalPath() is { } roiPath)
+				{
+					await this.BusyAsync(ct =>
+					{
+						var report = LegacyRoi.Import(roiPath,db.Folder,ct);
+						Dispatcher.UIThread.Post(()=>this.Message($"已派生 {report.Frames} 帧，需补算 {report.Missing} 帧。原判定未改动。{report.File}"));
+						return Task.CompletedTask;
+					});
+				}
+				return;
 			case 7:
 				if (this.selected is { } item)
 					await this.ImportAsync([ Path.GetDirectoryName(item.PathName)! ]);

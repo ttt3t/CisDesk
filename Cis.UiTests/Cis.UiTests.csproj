@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Cis.Tests/ColorVector.cs" Link="ColorVector.cs"/>
     <ProjectReference Include="../PixelViewer/PixelViewer.csproj" />
     <PackageReference Include="Avalonia.Headless" Version="12.2.2"/>
   </ItemGroup>

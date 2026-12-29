@@ -23,6 +23,10 @@ public sealed record Limits
 	public double? GrGbMax { get; init; }
 	public double? MeanMin { get; init; }
 	public double? MeanMax { get; init; }
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public double? SdvMin { get; init; }
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public double? SdvMax { get; init; }
 	public double? SaturationMax { get; init; }
 
 	[JsonIgnore]
@@ -33,7 +37,7 @@ public sealed record Limits
 		if (this.CandidateCountMax is < 0 || this.BadCountMax is < 0 || this.IsolatedCountMax is < 0
 			|| this.LineCountMax is < 0 || this.RowCountMax is < 0 || this.ColumnCountMax is < 0
 			|| this.ClusterCountMax is < 0 || this.MaxAreaPx is < 0 || this.SaturationMax is < 0 or > 1
-			|| this.RgMin > this.RgMax || this.BgMin > this.BgMax || this.GrGbMin > this.GrGbMax || this.MeanMin > this.MeanMax)
+			|| this.RgMin > this.RgMax || this.BgMin > this.BgMax || this.GrGbMin > this.GrGbMax || this.MeanMin > this.MeanMax || this.SdvMin > this.SdvMax)
 			throw new InvalidDataException("计数上限不能为负，下限不能高于上限，饱和比例为 0 到 1");
 	}
 }

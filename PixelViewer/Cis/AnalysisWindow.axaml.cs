@@ -80,8 +80,6 @@ sealed partial class AnalysisWindow : Window
 				this.compareId = 0;
 				this.binding = false;
 			}
-			if (index >= 0)
-				this.draft = Recipe.Parse(this.runs[index].Json);
 			await this.GuardAsync(() => this.RefreshAsync(true));
 		};
 		this.Get<ComboBox>("Compare").SelectionChanged += async (_, _) =>
@@ -167,7 +165,10 @@ sealed partial class AnalysisWindow : Window
 			this.reference.Clear();
 			this.query?.Cancel();
 			this.engine?.Dispose();
-			this.catalog?.Dispose();
+			foreach (var viewer in this.Viewers.ToArray())
+				viewer.Close();
+			if (!this.full)
+				this.catalog?.Dispose();
 			++this.request;
 		};
 	}
@@ -203,7 +204,9 @@ sealed partial class AnalysisWindow : Window
 			this.compareId = first;
 			this.runId = second;
 		});
-		this.draft = b;
+		this.catalog!.SetDefault(b.Input);
+		this.catalog.Confirm(this.catalog.Query(0,new(Group:"RAW")).Rows,null,"flat");
+		this.draft = this.catalog.SaveTests(b);
 		await this.LoadRunsAsync();
 		this.grid.SelectedItem = this.current.FirstOrDefault(it => it.Name == "A2.raw");
 		this.Message("已实算示例 A、B。A2 的第 62 列在 B 中消失，切到 A 查看原始坏列。");
@@ -276,8 +279,6 @@ sealed partial class AnalysisWindow : Window
 		}
 		this.runId = 0;
 		this.compareId = 0;
-		if (this.draft.RecipeId.StartsWith("DEMO_", StringComparison.Ordinal))
-			this.draft = new();
 		this.Message("正在建立索引…");
 		this.ResetFilter();
 		await this.ScanAsync(paths, false);
@@ -375,7 +376,8 @@ sealed partial class AnalysisWindow : Window
 					await this.ScanAsync([], false);
 					break;
 				case "AutoDetect": await this.AutoSettingsAsync(); break;
-				case "Recognize": await this.ConfirmGroupAsync(false); break;
+				case "Recognize": await this.EditPlanAsync(); break;
+				case "DraftName": await this.EditPlanAsync("ratio"); break;
 				case "Reset":
 					this.ResetFilter();
 					await this.RefreshAsync(true);
@@ -420,7 +422,7 @@ sealed partial class AnalysisWindow : Window
 				case "Layout":
 					this.imageFirst = !this.imageFirst;
 					this.Get<Grid>("Panes").ColumnDefinitions = new(this.imageFirst ? "565,5,*" : "3*,5,2*");
-					this.Get<TextBlock>("DraftName").IsVisible = !this.imageFirst && this.Bounds.Width > 1320;
+					this.Get<Button>("DraftName").IsVisible = true;
 					button.Content = this.imageFirst ? "列表优先" : "图像优先";
 					break;
 				case "Full": await this.OpenFullAsync(); break;
@@ -447,7 +449,7 @@ sealed partial class AnalysisWindow : Window
 			}
 			return;
 		}
-		if (this.canvas.IsFocused && this.HandleViewKey(e))
+		if ((this.canvas.IsFocused || this.full && e.Source is not (TextBox or ComboBox)) && this.HandleViewKey(e))
 			return;
 		if (e.Source is TextBox)
 			return;
@@ -502,7 +504,7 @@ sealed partial class AnalysisWindow : Window
 	async Task OpenAsync(string path, string? source = null)
 	{
 		if (this.full)
-			await this.OpenFullAsync();
+			return;
 		if (this.catalog?.Folder.Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) == true)
 		{
 			this.ResetFilter();
@@ -514,6 +516,8 @@ sealed partial class AnalysisWindow : Window
 		var next = await Task.Run(() => new Catalog(path));
 		this.preview?.Cancel();
 		this.engine?.Dispose();
+		foreach (var viewer in this.Viewers.ToArray())
+			viewer.Close();
 		this.catalog?.Dispose();
 		this.thumbnails.Clear();
 		this.catalog = next;
@@ -533,7 +537,7 @@ sealed partial class AnalysisWindow : Window
 		var latest = await Task.Run(() => next.Runs().FirstOrDefault());
 		this.runId = source is null ? latest?.Id ?? 0 : 0;
 		this.compareId = source is null ? latest?.Parent ?? 0 : 0;
-		this.draft = latest is null ? new() : Recipe.Parse(latest.Json);
+		this.draft = next.CurrentPlan();
 		await this.LoadRunsAsync();
 		await ProjectHistory.RememberAsync(this.settingsFolder, display, CancellationToken.None);
 		if (next.Roots().Count > 0)
@@ -627,12 +631,19 @@ sealed partial class AnalysisWindow : Window
 		ToolTip.SetTip(this.Get<TextBlock>("Rates"), data.rates);
 		this.Get<Button>("First").IsEnabled = this.Get<Button>("Prev").IsEnabled = this.page > 0;
 		this.Get<Button>("Next").IsEnabled = (this.page + 1) * PageSize < this.count;
-		this.Get<TextBlock>("DraftName").Text = "方案  " + this.draft.RecipeId;
-		this.Get<TextBlock>("DraftName").IsVisible = !this.imageFirst && this.Bounds.Width > 1320;
+		this.UpdateCurrentPlan();
 		this.Get<TextBlock>("Page").Text = $"{this.page + 1} / {Math.Max(1, (this.count + PageSize - 1) / PageSize)}";
 		this.Get<Button>("Resume").IsVisible = this.runs.Any(r => r.Id == id && (r.State is "已取消" or "中断"));
 		this.Get<Button>("Judge").IsVisible = id > 0;
 		this.Get<Button>("Export").IsEnabled = this.count > 0;
+	}
+
+	void UpdateCurrentPlan()
+	{
+		var planButton = this.Get<Button>("DraftName");
+		planButton.Content = $"当前分析方案  {this.draft.RecipeId}  ·  V{this.draft.Revision}";
+		ToolTip.SetTip(planButton, planButton.Content);
+		this.Get<Button>("DraftName").IsVisible = true;
 	}
 
 	void ResetFilter()

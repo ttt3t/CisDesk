@@ -33,7 +33,7 @@ sealed partial class AnalysisWindow
 	bool full;
 	bool applying;
 	long previewCompare;
-	string[] dimensionBackup = [];
+	internal readonly List<AnalysisWindow> Viewers = [];
 	byte[]? displayed;
 	CancellationTokenSource? rendering;
 	DisplayChoice ChoiceFor(Frame f) => f.Raw ? this.preference.Raw : this.preference.Image;
@@ -78,7 +78,11 @@ sealed partial class AnalysisWindow
 		this.UpdateMarks();
 	}
 
-	void SaveViewer() => this.catalog?.Remember("viewer/" + Environment.UserName, JsonSerializer.Serialize(this.preference));
+	void SaveViewer()
+	{
+		if (!this.full)
+			this.catalog?.Remember("viewer/" + Environment.UserName, JsonSerializer.Serialize(this.preference));
+	}
 
 	void ReleaseKeys()
 	{
@@ -224,37 +228,61 @@ sealed partial class AnalysisWindow
 			this.canvas.Focus();
 	}
 
-	// Reuse the very same verified frame, position and overlay in both layouts.
-	internal Task OpenFullAsync()
+	// A modeless viewer owns its frame buffers, controls, page, selection and cancellation lifetime.
+	internal async Task OpenFullAsync()
 	{
-		this.full = !this.full;
-		this.ReleaseKeys();
-		var panes = this.Get<Grid>("Panes");
-		var panel = this.Get<Grid>("ViewerGrid");
 		if (this.full)
-			this.dimensionBackup = panes.ColumnDefinitions.Select(c => c.Width.ToString()).ToArray();
-		panes.ColumnDefinitions = new(this.full ? "0,0,*" : string.Join(",", this.dimensionBackup));
-		this.Get<Grid>("ResultsPane").IsVisible = !this.full;
-		this.Get<Border>("TopBar").IsVisible = this.Get<Border>("RunBar").IsVisible = !this.full;
-		panel.RowDefinitions = new(this.full ? "Auto,Auto,34,Auto,*,0" : "Auto,*,Auto,Auto,Auto,218");
-		panel.ColumnDefinitions = new(this.full ? "*,390" : "*,0");
-		Grid.SetRow(this.Get<WrapPanel>("ViewTools"), this.full ? 1 : 2);
-		Grid.SetColumnSpan(this.Get<WrapPanel>("ViewTools"), this.full ? 2 : 1);
-		Grid.SetRow(this.Get<Border>("ViewerSurface"), this.full ? 2 : 1);
-		Grid.SetRowSpan(this.Get<Border>("ViewerSurface"), this.full ? 3 : 1);
-		foreach (var (name, index) in new[] { ("FrameTools", 3), ("PixelInfo", 4), ("Details", 5) })
 		{
-			var element = this.Get<Control>(name);
-			Grid.SetRow(element, this.full ? index - 1 : index);
-			Grid.SetColumn(element, this.full ? 1 : 0);
+			this.Close();
+			return;
 		}
-		this.Get<Button>("Full").Content = this.full ? "返回列表  Esc" : "打开大图";
-		this.Get<Border>("ImageBadge").IsVisible = !this.full;
+		if (this.selected is not { } row || this.catalog is null)
+			return;
+		var viewer = new AnalysisWindow(null, settingsPath: this.settingsFolder)
+		{
+			full = true, catalog = this.catalog, draft = this.draft, preference = this.preference,
+			filter = this.ActiveFilter, runId = this.runId, compareId = this.compareId, page = this.page,
+			count = this.count, current = [ ..this.current ], selected = row, defectEntry = this.defectEntry,
+			Width = 1380, Height = 850, MinWidth = 820, MinHeight = 560,
+		};
+		DragDrop.SetAllowDrop(viewer,false);
+		this.Viewers.Add(viewer);
+		viewer.Closed += (_, _) => this.Viewers.Remove(viewer);
+		viewer.Get<Border>("Welcome").IsVisible = false;
+		viewer.Get<Grid>("Panes").ColumnDefinitions = new("0,0,*");
+		viewer.Get<Grid>("ResultsPane").IsVisible = false;
+		var panel = viewer.Get<Grid>("ViewerGrid");
+		panel.RowDefinitions = new("Auto,Auto,34,Auto,*,0");
+		panel.ColumnDefinitions = new("*,370");
+		Grid.SetRow(viewer.Get<WrapPanel>("ViewTools"), 1);
+		Grid.SetColumnSpan(viewer.Get<WrapPanel>("ViewTools"), 2);
+		Grid.SetRow(viewer.Get<Border>("ViewerSurface"), 2);
+		Grid.SetRowSpan(viewer.Get<Border>("ViewerSurface"), 3);
+		foreach (var (name, index) in new[] { ("FrameTools", 2), ("PixelInfo", 3), ("Details", 4) })
+		{
+			var element = viewer.Get<Control>(name);
+			Grid.SetRow(element, index);
+			Grid.SetColumn(element, 1);
+		}
+		viewer.Get<Button>("Full").Content = "关闭大图  Esc";
+		viewer.Get<Border>("ImageBadge").IsVisible = false;
 		foreach (var name in new[] { "PrevImage", "NextImage", "SaveBase", "SaveMarks" })
-			this.Get<Button>(name).IsVisible = this.full;
-		this.canvas.Focus();
-		this.UpdateInfo();
-		return Task.CompletedTask;
+			viewer.Get<Button>(name).IsVisible = true;
+		viewer.binding = true;
+		viewer.grid.ItemsSource = viewer.current;
+		viewer.grid.SelectedItem = row;
+		viewer.binding = false;
+		var position = (this.canvas.X, this.canvas.Y);
+		var frame = this.frameIndex;
+		viewer.Message("独立大图   ·   ← → 切换文件    F 下一处    M 标注    H 按住隐藏    C 彩色    D 解 Bayer    Esc 关闭");
+		viewer.Show();
+		await viewer.PreviewAsync(row, frame);
+		if (viewer.selected == row && viewer.canvas.Data is not null)
+		{
+			viewer.canvas.Sync(this.canvas);
+			viewer.canvas.Locate(position.X, position.Y);
+			viewer.canvas.Focus();
+		}
 	}
 
 	async Task ViewActionAsync(string action)

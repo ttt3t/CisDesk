@@ -9,7 +9,7 @@ public sealed partial class Catalog
 		"Candidates", "Removed", "Bad", "Bright", "Dark", "Isolated", "Rows", "Columns", "Lines", "Clusters", "MaxArea", "Longest",
 		"Mean", "Sdv", "Rg", "Bg", "GrGb", "Saturation", "Label", "Lot", "Wafer", "Site", "DieX", "DieY",
 		"Scene", "SampleId", "DeltaBad", "DeltaLines", "DeltaClusters", "Compared", "Duplicate", "Extension", "Resolution", "SceneGroup", "HBin", "SBin", "FileName", "Note", "Reason",
-		"DetectedFormat", "LayoutSource", "SceneSource", "LayoutState", "RuleName", "DirectoryName", "Previous", "ImageBad", "Horizontal", "Vertical", "RawBad", "RawRows", "RawColumns", "ScanMean", "ScanSaturation", "Confidence", "Prediction", "CutDn" ];
+		"DetectedFormat", "LayoutSource", "SceneSource", "LayoutState", "RuleName", "DirectoryName", "Previous", "ImageBad", "Horizontal", "Vertical", "RawBad", "RawRows", "RawColumns", "ScanMean", "ScanSaturation", "Confidence", "Prediction", "CutDn", "CsRgMin", "CsRgMax", "CsBgMin", "CsBgMax", "WorstCorner" ];
 
 	public (int Count, List<ResultRow> Rows) Query(long runId, Filter filter, int offset = 0, int limit = 200, bool count = true,
 		Distribution? facets = null, CancellationToken ct = default, string? choicesFor = null)
@@ -44,7 +44,7 @@ public sealed partial class Catalog
 		var scene = runId == 0 ? "a.Scene" : "CASE WHEN json_extract(i.Meta,'$.subtype')='other' THEN 'other' ELSE COALESCE(json_extract(p.Json,'$.scene'),'unknown') END";
 		var width = runId == 0 ? "coalesce(rec.Width,json_extract(e.PreviewLayout,'$.width'))" : "i.Width";
 		var height = runId == 0 ? "coalesce(rec.Height,json_extract(e.PreviewLayout,'$.height'))" : "i.Height";
-		var validRg = "a.Type='RAW' AND " + scene + "='flat' AND i.Status IN ('PASS','FAIL','仅统计')";
+		var validRg = "a.Type='RAW' AND " + scene + "='flat' AND (i.Status IN ('PASS','FAIL','仅统计') OR json_extract(p.Json,'$.schemaVersion')=2)";
 		var query = $$"""
 			SELECT a.Id, a.RootId, r.Path Root, a.RelativePath, a.Type, v.Id Revision, v.Bytes, v.Stamp, v.Hash,
 				CASE WHEN v.Id<>a.Revision THEN '旧修订' ELSE a.Issue END Issue,
@@ -53,9 +53,12 @@ public sealed partial class Catalog
 				CASE WHEN {{width}} IS NULL OR {{height}} IS NULL THEN '待确认' ELSE {{width}}||'×'||{{height}} END Resolution,
 				CASE WHEN a.Type<>'RAW' THEN '其他' WHEN {{scene}}='dark' THEN 'Dark' WHEN {{scene}}='flat' THEN 'Light'
 					WHEN {{scene}}='other' THEN '其他' WHEN @runId=0 AND a.Scene IS NULL THEN coalesce(e.Prediction,'待确认') ELSE '待确认' END SceneGroup,
+				cs.Data ColorJson,json_extract(cs.Data,'$.rgMin.value') CsRgMin,json_extract(cs.Data,'$.rgMax.value') CsRgMax,
+				json_extract(cs.Data,'$.bgMin.value') CsBgMin,json_extract(cs.Data,'$.bgMax.value') CsBgMax,
+				json_extract(cs.Data,'$.worst.corner') WorstCorner,
 				e.Signature,e.PreviewLayout,e.Prediction,e.Confidence,e.Evidence,e.ScanMean,e.ScanSaturation,e.CutDn,
 				CASE WHEN @runId=0 THEN rec.Suggestion END Suggestion,
-				CASE WHEN @runId=0 THEN coalesce(rec.LayoutSource,iif(e.PreviewLayout IS NULL,NULL,'自动预览')) ELSE coalesce(json_extract(i.Meta,'$.layoutSource'),'历史方案') END LayoutSource,
+				CASE WHEN @runId=0 THEN coalesce(rec.LayoutSource,CASE WHEN e.PreviewLayout IS NULL THEN NULL WHEN e.PreviewLayout=(SELECT Json FROM Preferences WHERE Name='default-layout') THEN '项目默认' ELSE '自动预览' END) ELSE coalesce(json_extract(i.Meta,'$.layoutSource'),'历史方案') END LayoutSource,
 				CASE WHEN @runId=0 THEN coalesce(rec.SceneSource,iif(e.Prediction IS NULL,NULL,'画面均值')) ELSE coalesce(json_extract(i.Meta,'$.sceneSource'),'历史方案') END SceneSource,
 				CASE WHEN @runId=0 THEN coalesce(rec.DetectedFormat,json_extract(e.PreviewLayout,'$.format')) WHEN a.Type='RAW' THEN json_extract(p.Json,'$.input.format') ELSE a.Type END DetectedFormat,
 				CASE WHEN @runId=0 THEN rec.AutoPlan END AutoPlan, CASE WHEN @runId=0 THEN rec.RuleName ELSE json_extract(i.Meta,'$.rule') END RuleName,
@@ -65,7 +68,7 @@ public sealed partial class Catalog
 				json_extract(coalesce(i.Meta,a.Meta),'$.site') Site, json_extract(coalesce(i.Meta,a.Meta),'$.sample_id') SampleId,
 				CAST(json_extract(coalesce(i.Meta,a.Meta),'$.die_x') AS INTEGER) DieX, CAST(json_extract(coalesce(i.Meta,a.Meta),'$.die_y') AS INTEGER) DieY,
 				@runId RunId, p.Json Plan, p.MeasureKey, i.Expected, coalesce(i.Status,
-					CASE WHEN @runId<>0 THEN '单边缺失' WHEN a.Type='RAW' AND a.Template IS NULL THEN iif(e.PreviewLayout IS NULL,'模板待确认','自动预览') ELSE '未运行' END) Status,
+					CASE WHEN @runId<>0 THEN '单边缺失' WHEN a.Type='RAW' AND a.Template IS NULL AND (e.PreviewLayout IS NULL OR e.PreviewLayout IS NOT (SELECT Json FROM Preferences WHERE Name='default-layout')) THEN iif(e.PreviewLayout IS NULL,'模板待确认','自动预览') ELSE '未运行' END) Status,
 				coalesce(i.Reason,'') Reason, {{(runId == 0 ? "rec.Frames" : "i.Frames")}} Frames, {{width}} Width, {{height}} Height,
 				{{(runId == 0 ? "coalesce(rec.Bits,json_extract(e.PreviewLayout,'$.effectiveBits'))" : "i.Bits")}} Bits, i.Candidates, i.Removed, i.Bad, i.Bright, i.Dark,
 				CASE WHEN a.Type='RAW' THEN i.Bad END RawBad, CASE WHEN a.Type='RAW' THEN i.Rows END RawRows,
@@ -88,6 +91,7 @@ public sealed partial class Catalog
 				i.Bad-b.Bad DeltaBad, i.Lines-b.Lines DeltaLines, i.Clusters-b.Clusters DeltaClusters
 			FROM Asset a JOIN SourceRoot r ON a.RootId=r.Id
 			{{join}} RunItem i ON i.AssetId=a.Id AND i.RunId=@runId
+			LEFT JOIN ColorResult cs ON cs.RunId=i.RunId AND cs.AssetId=i.AssetId
 			LEFT JOIN RunItem b ON b.AssetId=a.Id AND b.RunId=@compare
 			JOIN SourceRevision v ON v.Id=coalesce(i.Revision,b.Revision,a.Revision)
 			LEFT JOIN Recognition rec ON rec.Revision=v.Id
@@ -98,7 +102,7 @@ public sealed partial class Catalog
 			""";
 
 		query = $"""
-			SELECT *, CASE WHEN Issue<>'' THEN Issue WHEN Width IS NULL OR (RunId=0 AND Type='RAW' AND Template IS NULL) THEN '布局待确认'
+			SELECT *, CASE WHEN Issue<>'' THEN Issue WHEN Width IS NULL OR (RunId=0 AND Type='RAW' AND Template IS NULL AND coalesce(LayoutSource,'')<>'项目默认') THEN '布局待确认'
 				WHEN SceneGroup='待确认' THEN '场景待确认' ELSE '已确认' END LayoutState FROM ({query})
 			""";
 		// Compose filters used by both the grid and the export.

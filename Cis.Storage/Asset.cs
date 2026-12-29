@@ -31,7 +31,8 @@ public class Asset
 		var scene = this.Scene switch { "other" => "unknown", null => draft.Scene, _ => this.Scene };
 		return draft with
 		{
-			Input = this.Template is null ? draft.Input : System.Text.Json.JsonSerializer.Deserialize<Layout>(this.Template, Recipe.Json),
+			Input = this.Template is not null ? System.Text.Json.JsonSerializer.Deserialize<Layout>(this.Template, Recipe.Json)
+				: draft.Tests is null || draft.Input?.Fits(this.Bytes) == true ? draft.Input : null,
 			Scene = scene,
 			Limits = this.Scene == "other" ? new() : draft.Limits,
 		};

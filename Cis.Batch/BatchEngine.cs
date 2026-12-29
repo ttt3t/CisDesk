@@ -13,6 +13,8 @@ public sealed class BatchEngine(Catalog catalog) : IDisposable
 {
 	readonly ManualResetEventSlim gate = new(true);
 	int opened;
+	readonly System.Collections.Concurrent.ConcurrentDictionary<string,int> reusedTests = new();
+	public IReadOnlyDictionary<string,int> ReusedTests => this.reusedTests;
 	int reclassified;
 	int reused;
 
@@ -34,6 +36,7 @@ public sealed class BatchEngine(Catalog catalog) : IDisposable
 
 	public long Rejudge(long parent, Recipe next, IReadOnlyList<ResultRow> rows, CancellationToken ct)
 	{
+		this.reusedTests.Clear();
 		this.opened = 0;
 		this.reused = 0;
 		this.reclassified = 0;
@@ -45,6 +48,7 @@ public sealed class BatchEngine(Catalog catalog) : IDisposable
 	public async Task<long> RunAsync(long runId, int workers, Action<BatchProgress>? progress, CancellationToken ct, bool force = false)
 	{
 		// write only light descriptors to the bounded channel
+		this.reusedTests.Clear();
 		this.opened = 0;
 		this.reused = 0;
 		this.reclassified = 0;
@@ -166,7 +170,7 @@ public sealed class BatchEngine(Catalog catalog) : IDisposable
 				key += $"/force/{row.RunId}";
 			var metrics = catalog.Lookup(key);
 			AnalysisResult? result = null;
-			if (metrics is null && !force && row.Raw && row.Hash is not null && plan.Scene == "flat")
+			if (metrics is null && !force && plan.Tests is null && row.Raw && row.Hash is not null && plan.Scene == "flat")
 			{
 				var previous = catalog.ParentFrame(row.RunId, row.Id, index);
 				if (previous.Key is not null)
@@ -182,12 +186,14 @@ public sealed class BatchEngine(Catalog catalog) : IDisposable
 			if (metrics is null)
 			{
 				var data = FrameDecoder.Decode(stream, row.PathName, plan.Input, index, ct);
-				result = Analyzer.Analyze(data, plan, ct);
+				var previous = !force && row.Raw && plan.Tests is not null && row.Hash is not null
+					? catalog.PreviousResult(row, index) : null;
+				result = Analyzer.Analyze(data, plan, ct, previous, id => this.reusedTests.AddOrUpdate(id, 1, (_, n) => n + 1));
 				metrics = result.Metrics;
 			}
 			else if (result is null)
 				Interlocked.Increment(ref this.reused);
-			var verdict = metrics.Judge(row.Raw ? plan.Limits : plan.Image.Limits);
+			var verdict = metrics.JudgePlan(plan);
 			var measured = new MeasuredFrame(key, index, metrics, verdict);
 			catalog.CommitFrame(row.RunId, row.Id, measured, result);
 			frames.Add(measured);

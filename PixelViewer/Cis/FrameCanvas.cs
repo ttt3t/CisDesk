@@ -63,9 +63,9 @@ sealed class FrameCanvas : Control
 		this.InvalidateVisual();
 	}
 
-	internal void Display(Frame data, byte[] pixels, int step, IReadOnlyList<Defect> details)
+	internal void Display(Frame data, byte[] pixels, int step, IReadOnlyList<Defect> details, bool preserveView = false)
 	{
-		var reset = this.Data != data;
+		var reset = this.Data != data && !preserveView;
 		this.bitmap?.Dispose();
 		this.Data = data;
 		this.Details = details;

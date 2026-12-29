@@ -135,7 +135,7 @@ sealed partial class AnalysisWindow
 						int n => n.ToString("N0", CultureInfo.InvariantCulture),
 						_ => value.ToString(),
 					};
-					var jump = sort == "Rg" && value is double || mode >= 0 && value is int n1 && n1 > 0;
+					var jump = sort is "Rg" or "Bg" && value is double || sort.StartsWith("Cs") && value is double || sort == "WorstCorner" && value is not null || mode >= 0 && value is int n1 && n1 > 0;
 					var label = new TextBlock
 					{
 						Tag = sort, Text = text, TextAlignment = value is int or double or long || sort is "ScanSaturation" or "Saturation" ? TextAlignment.Right : TextAlignment.Left, FontSize = 12,
@@ -152,7 +152,8 @@ sealed partial class AnalysisWindow
 					{
 						"FileName" => row.PathName,
 						"SceneGroup" or "ScanMean" or "Confidence" or "ScanSaturation" or "CutDn" => $"{row.SceneGroup} · {row.SceneSource}  {row.Evidence}",
-						"Rg" => row.RatioHint,
+						"Rg" or "Bg" => row.RatioHint,
+						"CsRgMin" or "CsRgMax" or "CsBgMin" or "CsBgMax" or "WorstCorner" => row.ColorHint(sort),
 						"Resolution" => $"{row.DetectedFormat}  {row.LayoutSource}  {row.Size}  {row.Evidence}",
 						_ => explanation,
 					});
@@ -167,7 +168,24 @@ sealed partial class AnalysisWindow
 							if (!e.GetCurrentPoint(label).Properties.IsLeftButtonPressed)
 								return;
 							this.grid.SelectedItem = row;
-							if (sort == "Rg")
+							if (sort.StartsWith("Cs") || sort == "WorstCorner")
+							{
+								var colors = row.Colors!;
+								var sample = sort switch { "CsRgMin" => colors.RgMin, "CsBgMin" => colors.BgMin, "CsRgMax" => colors.RgMax, "CsBgMax" => colors.BgMax, _ => colors.Worst };
+								if (sample is not null)
+								{
+									await this.PreviewAsync(row,sample.Frame);
+									this.Get<TabControl>("Details").SelectedIndex = 2;
+									if (this.result?.Regions.FirstOrDefault(r => r.Name == sample.Corner) is { } corner)
+									{
+										var rect = corner.Rect;
+										this.canvas.Locate(rect.X+rect.Width/2,rect.Y+rect.Height/2,Math.Max(rect.Width,rect.Height));
+										this.Message($"第 {sample.Frame+1} 帧 · {corner.Name} · {sample.Field} {sample.Value:F6} · 右键调整 Color Shading");
+									}
+								}
+								return;
+							}
+							if (sort is "Rg" or "Bg")
 							{
 								this.Get<TabControl>("Details").SelectedIndex = 2;
 								return;
@@ -197,6 +215,12 @@ sealed partial class AnalysisWindow
 		Add("置信度", "Confidence", 65, r => r.Confidence);
 		Add("分界 DN", "CutDn", 77, r => r.CutDn);
 		Add("R/G", "Rg", 76, r => r.Rg);
+		Add("B/G", "Bg", 76, r => r.Bg);
+		Add("CS_RG 最小", "CsRgMin", 92, r => r.CsRgMin, show:false);
+		Add("CS_RG 最大", "CsRgMax", 92, r => r.CsRgMax, show:false);
+		Add("CS_BG 最小", "CsBgMin", 92, r => r.CsBgMin, show:false);
+		Add("CS_BG 最大", "CsBgMax", 92, r => r.CsBgMax, show:false);
+		Add("最差角", "WorstCorner", 86, r => r.Colors?.Worst is { } w ? $"{w.Corner} · 帧 {w.Frame+1}" : null, show:false);
 		Add("结论", "Status", 90, r => r.State);
 		Add("坏点", "RawBad", 64, r => r.RawBad, 1);
 		Add("孤立", "Isolated", 64, r => r.Raw ? r.Isolated : null, 8);
@@ -218,7 +242,6 @@ sealed partial class AnalysisWindow
 		Add("最长段", "Longest", 80, r => r.Longest);
 		Add("均值", "Mean", 95, r => r.Mean);
 		Add("SDV", "Sdv", 85, r => r.Sdv);
-		Add("B/G", "Bg", 78, r => r.Bg);
 		Add("Gr/Gb", "GrGb", 78, r => r.GrGb);
 		Add("饱和", "Saturation", 88, r => r.Saturation?.ToString("P3"));
 		Add("图像异常点", "ImageBad", 109, r => r.ImageBad, 1);
@@ -267,14 +290,20 @@ sealed partial class AnalysisWindow
 				await clipboard.SetTextAsync(item.PathName);
 		};
 		var scene = new MenuItem { Header = "设置场景…" };
-		scene.Click += async (_, _) => await this.GuardAsync(() => this.ConfirmGroupAsync(true));
+		scene.Click += async (_, _) => await this.GuardAsync(() => this.EditPlanAsync("scene"));
 		var container = new MenuItem { Header = "加入所在目录" };
 		container.Click += async (_, _) =>
 		{
 			if (this.selected is { } item && this.operation is null)
 				await this.GuardAsync(() => this.ImportAsync([ System.IO.Path.GetDirectoryName(item.PathName)! ]));
 		};
-		var actions = new ContextMenu { Items = { copy, scene, container } };
+		var layout = new MenuItem { Header = "修改解析…" };
+		layout.Click += async (_, _) => await this.GuardAsync(() => this.EditPlanAsync());
+		var ratio = new MenuItem { Header = "调整 Ratio…" };
+		ratio.Click += async (_, _) => await this.GuardAsync(() => this.EditPlanAsync("ratio"));
+		var shading = new MenuItem { Header = "调整 Color Shading…" };
+		shading.Click += async (_, _) => await this.GuardAsync(() => this.EditPlanAsync("colorShading"));
+		var actions = new ContextMenu { Items = { layout, scene, ratio, shading, copy, container } };
 		this.grid.ContextRequested += async (_, e) =>
 		{
 			if (e.Source is not Control hit)
@@ -286,7 +315,7 @@ sealed partial class AnalysisWindow
 			{
 				if (!this.grid.SelectedItems.Contains(row))
 					this.grid.SelectedItem = row;
-				scene.IsEnabled = row.Raw;
+				scene.IsEnabled = layout.IsEnabled = ratio.IsEnabled = shading.IsEnabled = row.Raw;
 				actions.Open(this.grid);
 			}
 		};

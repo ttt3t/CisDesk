@@ -203,9 +203,10 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 	}
 
 	// Inspect every revision independently before comparing whole-frame means by resolution.
-	public void Recognize(CancellationToken ct, Action<int>? progress = null, bool force = false)
+	public void Recognize(CancellationToken ct, Action<int>? progress = null, bool force = false, bool applyRules = true)
 	{
 		var rules = catalog.Rules();
+		var fallback = catalog.DefaultLayout();
 		var sizeText = catalog.Preference("raw-sizes") ?? DefaultSizes;
 		var sizes = ParseSizes(sizeText);
 		var rows = catalog.Query(0, new(Group: "RAW"), 0, -1, false, ct: ct).Rows;
@@ -244,7 +245,7 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 		{
 			var matching = rules.Where(r => r.Matches(row.RelativePath) && r.Plan.Input!.Fits(row.Bytes)).Take(2).ToArray();
 			var input = row.Template is not null && row.LayoutSource != "规则" ? JsonSerializer.Deserialize<Layout>(row.Template, Recipe.Json)
-				: matching.Length == 1 ? matching[0].Plan.Input : null;
+				: matching.Length == 1 ? matching[0].Plan.Input : matching.Length == 0 && fallback?.Fits(row.Bytes) == true ? fallback : null;
 			var signature = input is null ? unboundKey : Recipe.Digest("mean-v3/" + JsonSerializer.Serialize(input, Recipe.Json));
 			var uncertain = row.Signature == signature + "/estimated";
 			RawLayoutDetection? unresolved = null;
@@ -361,7 +362,7 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 			}
 		}
 		catalog.SaveReadings(readings);
-		if (rules.Length > 0)
+		if (applyRules && rules.Length > 0)
 			catalog.ApplyRules(rows, rules, ct);
 	}
 

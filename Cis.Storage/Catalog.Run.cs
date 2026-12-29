@@ -19,29 +19,29 @@ public sealed partial class Catalog
 			runId = db.ExecuteScalar<long>("""
 				INSERT INTO Run(Parent,Created,Title,Json,State,Total) VALUES(@parent,@created,@title,@json,'运行中',@total) RETURNING Id
 				""", new { parent, created = DateTimeOffset.Now.ToString("O"), title = draft.RecipeId, json = draft.Serialize(), total = members.Count }, tx);
-			var plans = new Dictionary<(bool Raw, string? Template, string? Scene), (string Id, bool Expected)>();
+			var plans = new Dictionary<(bool Raw, string? Template, string? Scene,long Length), (string Id, bool Expected)>();
 			foreach (var member in members)
 			{
 				var meanScene = useMeans ? member.MeanScene(draft) : null;
-				var key = (member.Raw, member.Template, member.Scene ?? meanScene);
+				var key = (member.Raw, member.Template, member.Scene ?? meanScene, member.Template is null && member.Raw ? member.Bytes : 0L);
 				if (!plans.TryGetValue(key, out var plan))
 				{
-					var recipe = member.Resolve(meanScene is null ? draft : draft with { Scene = meanScene });
+					var recipe = member.ForRun(draft,useMeans);
 					recipe.Validate();
-					if (member.Raw && recipe.Input is not null && recipe.Scene == "unknown" && recipe.Limits.Enabled)
+					if (recipe.Tests is null && member.Raw && recipe.Input is not null && recipe.Scene == "unknown" && recipe.Limits.Enabled)
 						throw new InvalidDataException("未知场景仅可统计，启用 RAW 判退前请明确选择亮场或暗场");
 					var json = recipe.Serialize();
 					var measureKey = recipe.MeasurementKey(member.Raw);
 					var id = Recipe.Digest(json + measureKey);
-					plan = (id, member.Raw ? recipe.Limits.Enabled : recipe.Image.Limits.Enabled);
+					plan = (id, member.Raw ? recipe.JudgesRaw : recipe.Image.Limits.Enabled);
 					db.Execute("INSERT OR IGNORE INTO RecipeSnapshot VALUES(@id,@json,@measureKey)", new { id, json, measureKey }, tx);
 					plans.Add(key, plan);
 				}
 				db.Execute("""
 					INSERT INTO RunItem(RunId,AssetId,Revision,PlanId,Expected,Meta)
 					VALUES(@runId,@Id,@Revision,@planId,@Expected,json_set(@Meta,'$.layoutSource',@layout,'$.sceneSource',@source,'$.rule',@rule,'$.subtype',@scene))
-					""", new { runId, member.Id, member.Revision, planId = plan.Id, plan.Expected, member.Meta, layout = member.Template is null && draft.Input is not null && member.Raw ? "本次草稿" : member.LayoutSource,
-					source = meanScene is not null ? "本次采用均值" : member.Scene is null && member.Raw ? "本次草稿" : member.SceneSource,
+					""", new { runId, member.Id, member.Revision, planId = plan.Id, plan.Expected, member.Meta, layout = member.Template is null && draft.Input is not null && member.Raw ? "项目默认" : member.LayoutSource,
+					source = meanScene is not null ? "本次采用均值" : member.Scene is null && member.Raw ? "方案默认" : member.SceneSource,
 					rule = member.RuleName, scene = member.Scene ?? meanScene }, tx);
 			}
 		});
@@ -83,7 +83,7 @@ public sealed partial class Catalog
 				suffix(a.RelativePath),a.Type,i.Width,i.Height,i.Bits,i.Frames,i.Status,
 				iif(a.Type='RAW',i.Bad,NULL),iif(a.Type='RAW',i.Rows,NULL),iif(a.Type='RAW',i.Columns,NULL),
 				i.Lines,i.Isolated,i.Clusters,i.MaxArea,
-				CASE WHEN i.Status IN ('PASS','FAIL','仅统计') AND a.Type='RAW' AND json_extract(p.Json,'$.scene')='flat' THEN i.Rg END,
+				CASE WHEN (i.Status IN ('PASS','FAIL','仅统计') OR json_extract(p.Json,'$.schemaVersion')=2) AND a.Type='RAW' AND json_extract(p.Json,'$.scene')='flat' THEN i.Rg END,
 				i.Bg,i.GrGb,i.Mean,i.Sdv
 			FROM RunItem i JOIN Asset a ON a.Id=i.AssetId JOIN RecipeSnapshot p ON p.Id=i.PlanId WHERE i.RunId=@runId
 			""", new { runId }, tx);
@@ -145,7 +145,7 @@ public sealed partial class Catalog
 				foreach (var (key, index, data) in values)
 				{
 					var metrics = JsonSerializer.Deserialize<Measurement>(data, Recipe.Json)!;
-					var verdict = metrics.Judge(item.Raw ? draft.Limits : draft.Image.Limits);
+					var verdict = metrics.JudgePlan(item.Resolve(draft));
 					frames.Add(new(key, index, metrics, verdict));
 					db.Execute("INSERT INTO FrameResult VALUES(@runId,@Id,@idx,@key,@Status,@Reason)",
 						new { runId, item.Id, idx = index, key, verdict.Status, verdict.Reason }, tx);
@@ -177,6 +177,18 @@ public sealed partial class Catalog
 			.Select(f => $"帧 {f.Index + 1} {f.Verdict.Reason}{(f.Metrics.SummaryOnly ? " 超出明细容量，仅摘要" : "")}"));
 		var values = frames.Select(f => f.Metrics).ToArray();
 		var first = values[0];
+		if (first.Raw)
+		{
+			var json = db.QuerySingle<string>("SELECT p.Json FROM RunItem i JOIN RecipeSnapshot p ON p.Id=i.PlanId WHERE i.RunId=@runId AND i.AssetId=@assetId",
+				new {runId,assetId},tx);
+			var plan = Recipe.Parse(json);
+			if (plan.Scene == "flat")
+			{
+				var summary = ColorSummary.From(frames, plan.Tests?.ColorShading.Limits ?? new());
+				db.Execute("INSERT OR REPLACE INTO ColorResult VALUES(@runId,@assetId,@data)",
+					new {runId,assetId,data = JsonSerializer.Serialize(summary,Recipe.Json)},tx);
+			}
+		}
 		db.Execute("""
 			UPDATE RunItem SET Status=@status,Reason=@reason,Frames=@n,Width=@Width,Height=@Height,Bits=@Bits,
 				Candidates=@candidates,Removed=@removed,Bad=@bad,Bright=@bright,Dark=@dark,Isolated=@isolated,

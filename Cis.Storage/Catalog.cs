@@ -29,9 +29,9 @@ public sealed partial class Catalog : IDisposable
 		this.writeConnection = this.Open();
 		var db = this.writeConnection;
 		var version = db.ExecuteScalar<int>("PRAGMA user_version");
-		if (version > 3)
+		if (version > 4)
 			throw new InvalidDataException("项目版本较新，请使用相应版本的分析工具");
-		if (version is 1 or 2)
+		if (version is 1 or 2 or 3)
 			this.Backup();
 		db.Execute("PRAGMA journal_mode=WAL;");
 		using var migration = db.BeginTransaction();
@@ -86,7 +86,9 @@ public sealed partial class Catalog : IDisposable
 			CREATE TABLE IF NOT EXISTS ScanReading(Revision INTEGER PRIMARY KEY REFERENCES SourceRevision,
 				Signature TEXT NOT NULL,PreviewLayout TEXT,ScanMean REAL,ScanSaturation REAL,CutDn REAL,
 				Prediction TEXT,Confidence TEXT NOT NULL,Evidence TEXT NOT NULL);
-			PRAGMA user_version=3;
+			CREATE TABLE IF NOT EXISTS TestPlan(Id INTEGER PRIMARY KEY,Created TEXT NOT NULL,Json TEXT NOT NULL);
+			CREATE TABLE IF NOT EXISTS ColorResult(RunId INTEGER,AssetId INTEGER,Data TEXT NOT NULL,PRIMARY KEY(RunId,AssetId));
+			PRAGMA user_version=4;
 			""", transaction: migration);
 		if (version == 1)
 		{
@@ -102,6 +104,39 @@ public sealed partial class Catalog : IDisposable
 			foreach (var run in db.Query<long>("SELECT Id FROM Run WHERE State='已完成'", transaction: migration))
 				IndexRun(db, migration, run);
 		}
+		if (version < 4 && db.ExecuteScalar<int>("SELECT count(*) FROM TestPlan", transaction: migration) == 0
+			&& db.QueryFirstOrDefault<string>("SELECT Json FROM Run ORDER BY Id DESC LIMIT 1", transaction: migration) is { } legacy)
+		{
+			var source = Recipe.Parse(legacy);
+			var plan = source.Upgrade() with { RecipeId = "迁移方案 · " + source.RecipeId, Revision = 1, Input = null };
+			db.Execute("INSERT INTO TestPlan VALUES(1,@created,@json)", new { created = DateTimeOffset.Now.ToString("O"), json = plan.Serialize() }, migration);
+			if (source.Input is not null)
+				db.Execute("INSERT OR IGNORE INTO Preferences VALUES('default-layout',@json)", new { json = JsonSerializer.Serialize(source.Input, Recipe.Json) }, migration);
+		}
+		// Only create a new display projection. Never rewrite a historical measurement or verdict.
+		if (version is >= 1 and <= 3)
+		{
+			var legacyColors = db.Query<(long RunId,long AssetId)>("""
+				SELECT i.RunId,i.AssetId FROM RunItem i JOIN RecipeSnapshot p ON p.Id=i.PlanId
+				JOIN Asset a ON a.Id=i.AssetId WHERE a.Type='RAW' AND i.Frames>0 AND json_extract(p.Json,'$.scene')='flat'
+				AND NOT EXISTS (SELECT 1 FROM ColorResult c WHERE c.RunId=i.RunId AND c.AssetId=i.AssetId)
+				""",transaction:migration);
+			foreach (var (runId,assetId) in legacyColors)
+			{
+				var frames = db.Query<(int Id,string Regions,double? Rg)>("""
+					SELECT f.FrameIndex,m.Regions,json_extract(m.Metrics,'$.rg') FROM FrameResult f
+					JOIN FrameMeasurement m ON m.Key=f.MeasurementKey WHERE f.RunId=@runId AND f.AssetId=@assetId
+					""",new {runId,assetId},migration).Select(frame =>
+				{
+					var regions = RegionStats.Normalize(JsonSerializer.Deserialize<RegionStats[]>(frame.Regions,Recipe.Json)!);
+					var metrics = new Measurement { Raw=true,Width=0,Height=0,Bits=0,Rg=frame.Rg,Corners=Corner.From(regions) };
+					return new MeasuredFrame("",frame.Id,metrics,new("",""));
+				});
+				var summary = ColorSummary.From(frames,new());
+				db.Execute("INSERT INTO ColorResult VALUES(@runId,@assetId,@data)",
+					new {runId,assetId,data=JsonSerializer.Serialize(summary,Recipe.Json)},migration);
+			}
+		}
 		migration.Commit();
 	}
 
@@ -111,14 +146,14 @@ public sealed partial class Catalog : IDisposable
 	{
 		// Only count matching first-frame identities. The actual run verifies each file's hash.
 		using var db = this.Open();
-		var plans = new Dictionary<(bool Raw, string? Template, string? Scene), string>();
+		var plans = new Dictionary<(bool Raw, string? Template, string? Scene,long Length), string>();
 		var cached = db.Query<string>("SELECT Key FROM FrameMeasurement WHERE Key LIKE '%/0'").ToHashSet();
 		var hits = 0;
 		foreach (var row in items)
 		{
 			if (row.Hash is null || row.Issue.Length > 0)
 				continue;
-			var identity = (row.Raw, row.Template, row.Scene);
+			var identity = (row.Raw, row.Template, row.Scene, row.Raw && row.Template is null ? row.Bytes : 0L);
 			if (!plans.TryGetValue(identity, out var key))
 			{
 				key = row.Resolve(recipe).MeasurementKey(row.Raw);
@@ -180,8 +215,14 @@ public sealed partial class Catalog : IDisposable
 			"SELECT Metrics,Regions,Details FROM FrameMeasurement WHERE Key=@key", new { key });
 		using var input = new MemoryStream(row.Block);
 		using var gz = new GZipStream(input, CompressionMode.Decompress);
-		return new(JsonSerializer.Deserialize<Measurement>(row.Metrics, Recipe.Json)!,
-			JsonSerializer.Deserialize<RegionStats[]>(row.Regions, Recipe.Json)!,
+		var metrics = JsonSerializer.Deserialize<Measurement>(row.Metrics, Recipe.Json)!;
+		var regions = JsonSerializer.Deserialize<RegionStats[]>(row.Regions, Recipe.Json)!;
+		if (metrics.Raw && metrics.ItemKeys.Count == 0)
+		{
+			regions = RegionStats.Normalize(regions);
+			metrics = metrics with { Corners = Corner.From(regions) };
+		}
+		return new(metrics, regions,
 			JsonSerializer.Deserialize<Defect[]>(gz, Recipe.Json)!);
 	}
 
