@@ -195,6 +195,23 @@ sealed partial class AnalysisWindow
 		return result;
 	}
 
+	async Task ShowDiagnosticsAsync()
+	{
+		var path = DeskLog.PathFor(this.settingsFolder);
+		var text = await Task.Run(() => File.Exists(path) ? string.Join(Environment.NewLine,File.ReadLines(path).TakeLast(120))
+			: "今天还没有诊断记录。", CancellationToken.None);
+		var dialog = new DeskDialog("本地诊断日志",840,550);
+		dialog.Body.Children.Add(Hint("显示今天最近 120 行。记录处理阶段、批次号、进度、内存和错误类型，不记录图像、文件名、路径或原始错误消息，不自动上传。"));
+		dialog.Body.Children.Add(new TextBox { Text=path,IsReadOnly=true });
+		var details = new TextBox { Text=text, AcceptsReturn=true, TextWrapping=Avalonia.Media.TextWrapping.Wrap,
+			Height=340,IsReadOnly=true,FontFamily=new("Consolas, Microsoft YaHei UI") };
+		dialog.Body.Children.Add(details);
+		dialog.Actions.Children.Clear();
+		dialog.Action("关闭",dialog.Close,true);
+		dialog.Opened += (_,_) => details.CaretIndex = text.Length;
+		await dialog.ShowDialog(this);
+	}
+
 	async Task StartAsync(string action)
 	{
 		var db = this.catalog!;
@@ -203,6 +220,7 @@ sealed partial class AnalysisWindow
 		var recipe = this.draft;
 		var resume = action == "Resume";
 		var judge = action == "Judge";
+		DeskLog.Write(this.settingsFolder, "准备分析", parent);
 		var rows = resume ? await Task.Run(() => db.Query(parent, new(), 0, -1, false).Rows) : await this.ScopeAsync(judge);
 		if (judge)
 			rows.RemoveAll(r => r.Plan is null);
@@ -280,6 +298,8 @@ sealed partial class AnalysisWindow
 		long lastUpdate = 0;
 		void Report(BatchProgress p)
 		{
+			if (p.Finished % 100 == 0 || p.Finished == p.Total)
+				DeskLog.Write(this.settingsFolder,"处理文件",p.RunId,p.Finished,p.Total);
 			var time = watch.ElapsedMilliseconds;
 			if (p.Finished != p.Total && time - Interlocked.Read(ref lastUpdate) < 200)
 				return;
@@ -301,12 +321,24 @@ sealed partial class AnalysisWindow
 			{
 				if (!resume)
 					id = db.Begin(recipe, rows, parent, useMeans);
+				DeskLog.Write(this.settingsFolder,"开始批次",id,0,rows.Count);
 				await engine.RunAsync(id, workers, Report, token, recalculate);
 			}
 		});
 		this.runId = id;
 		this.compareId = resume ? prior?.Parent ?? 0 : parent;
-		await this.LoadRunsAsync();
+		DeskLog.Write(this.settingsFolder, "结果已保存，正在加载", id, rows.Count, rows.Count);
+		this.Message($"#{id} 已保存，正在加载结果表…");
+		try
+		{
+			await this.LoadRunsAsync();
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			this.ReportFailure(ex,$"批次 #{id} 已保存，加载结果表");
+			return;
+		}
+		DeskLog.Write(this.settingsFolder, "结果显示完成", id, rows.Count, rows.Count);
 		this.Message($"#{id} 完成   {watch.Elapsed.TotalSeconds:F2} s   读取原图 {engine.Opened} 次   复用 {engine.Reused} 帧   候选重算 {engine.Reclassified} 帧   {string.Join("  ",engine.ReusedTests.Select(p=>$"{p.Key} 复用 {p.Value}"))}");
 	}
 

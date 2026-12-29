@@ -90,6 +90,53 @@ public class Upgrade
 	}
 
 	[Test]
+	public void ResultPagesAllowMissingIntegralAndFractionalShadingTogether()
+	{
+		var path = Directory.CreateTempSubdirectory("cis-mixed-shading-").FullName;
+		using (var db = new Catalog(path))
+		using (var sqlite = new SqliteConnection($"Data Source={Path.Combine(path,"catalog.sqlite")};Pooling=False"))
+		{
+			sqlite.Open();
+			sqlite.Execute("""
+				INSERT INTO SourceRoot VALUES(1,'samples',1);
+				INSERT INTO RecipeSnapshot VALUES('light','{"scene":"flat"}','light'),('dark','{"scene":"dark"}','dark');
+				INSERT INTO Run VALUES(1,0,'test','mixed','{}','已完成',2031);
+				WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<2031)
+				INSERT INTO Asset(Id,RootId,RelativePath,Type,Revision) SELECT i,1,i||'.raw','RAW',i FROM ids;
+				INSERT INTO SourceRevision SELECT Id,Id,12800,0,NULL FROM Asset;
+				INSERT INTO RunItem(RunId,AssetId,Revision,PlanId,Expected,Meta,Status,Frames,Width,Height)
+				SELECT 1,Id,Id,iif(Id%3=1,'dark','light'),0,'{}','仅统计',1,80,80 FROM Asset;
+				INSERT INTO ColorResult
+				SELECT 1,Id,CASE WHEN Id%3=2
+				THEN '{"rgMin":{"value":1},"rgMax":{"value":1},"bgMin":{"value":1},"bgMax":{"value":1}}'
+				ELSE '{"rgMin":{"value":0.97},"rgMax":{"value":1.03},"bgMin":{"value":0.94},"bgMax":{"value":1.06}}'
+				END FROM Asset WHERE Id%3<>1;
+				""");
+			db.End(1,"已完成");
+			for (var offset = 0; offset < 2031; offset += 200)
+			{
+				var page = db.Query(1,new(),offset,200);
+				Assert.That(page.Count,Is.EqualTo(2031));
+				Assert.That(page.Rows.Count,Is.EqualTo(Math.Min(200,2031-offset)));
+				foreach (var row in page.Rows.Take(3))
+				{
+					var fields = new[] {row.CsRgMin,row.CsRgMax,row.CsBgMin,row.CsBgMax};
+					double?[] expected = (row.Id % 3) switch
+					{
+						1 => [null,null,null,null],
+						2 => [1,1,1,1],
+						_ => [.97,1.03,.94,1.06],
+					};
+					Assert.That(fields,Is.EqualTo(expected));
+				}
+			}
+			Assert.That(db.Query(1,new(Columns:new() {["CsBgMax"]="=1"})).Count,Is.EqualTo(677));
+			Assert.That(db.Query(1,new(Order:["-CsRgMax"]),0,-1).Rows.Last().CsRgMax,Is.Null);
+		}
+		Directory.Delete(path,true);
+	}
+
+	[Test]
 	public void FacetCountsAndExport()
 	{
 		var folder = Directory.CreateTempSubdirectory("cis-list-").FullName;

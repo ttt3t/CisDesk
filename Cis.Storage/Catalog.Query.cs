@@ -47,6 +47,8 @@ public sealed partial class Catalog
 		var validRg = "a.Type='RAW' AND " + scene + "='flat' AND (i.Status IN ('PASS','FAIL','仅统计') OR json_extract(p.Json,'$.schemaVersion')=2)";
 		// Only recognition may inspect the old layout of this same revision, before validating its sample mapping.
 		var readingGuard = inspectPriorLayout ? "" : "AND (a.Template IS NULL OR a.Template=e.PreviewLayout)";
+		// JSON numbers such as 1 and 1.002 arrive as different SQLite types. Keep NULL but normalize all
+		// four extrema to REAL before Dapper infers the result shape from the first row on each page.
 		var query = $$"""
 			SELECT a.Id, a.RootId, r.Path Root, a.RelativePath, a.Type, v.Id Revision, v.Bytes, v.Stamp, v.Hash,
 				CASE WHEN v.Id<>a.Revision THEN '旧修订' ELSE a.Issue END Issue,
@@ -55,8 +57,8 @@ public sealed partial class Catalog
 				CASE WHEN {{width}} IS NULL OR {{height}} IS NULL THEN '待确认' ELSE {{width}}||'×'||{{height}} END Resolution,
 				CASE WHEN a.Type<>'RAW' THEN '其他' WHEN {{scene}}='dark' THEN 'Dark' WHEN {{scene}}='flat' THEN 'Light'
 					WHEN {{scene}}='other' THEN '其他' WHEN @runId=0 AND a.Scene IS NULL THEN coalesce(e.Prediction,'待确认') ELSE '待确认' END SceneGroup,
-				cs.Data ColorJson,json_extract(cs.Data,'$.rgMin.value') CsRgMin,json_extract(cs.Data,'$.rgMax.value') CsRgMax,
-				json_extract(cs.Data,'$.bgMin.value') CsBgMin,json_extract(cs.Data,'$.bgMax.value') CsBgMax,
+				cs.Data ColorJson,CAST(json_extract(cs.Data,'$.rgMin.value') AS REAL) CsRgMin,CAST(json_extract(cs.Data,'$.rgMax.value') AS REAL) CsRgMax,
+				CAST(json_extract(cs.Data,'$.bgMin.value') AS REAL) CsBgMin,CAST(json_extract(cs.Data,'$.bgMax.value') AS REAL) CsBgMax,
 				json_extract(cs.Data,'$.worst.corner') WorstCorner,
 				e.Signature,e.PreviewLayout,e.Prediction,e.Confidence,e.Evidence,e.ScanMean,e.ScanSaturation,e.CutDn,
 				CASE WHEN @runId=0 THEN rec.Suggestion END Suggestion,

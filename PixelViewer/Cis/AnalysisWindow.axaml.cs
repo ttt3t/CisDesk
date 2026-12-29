@@ -248,25 +248,59 @@ sealed partial class AnalysisWindow : Window
 		}
 	}
 
-	// Report failures at the event boundary. The worker preserves any committed measurements.
+	// A failed result query must not be repeated unguarded from an async UI event.
 	async Task GuardAsync(Func<Task> work)
 	{
 		try
 		{
 			await work();
+			return;
 		}
 		catch (OperationCanceledException)
 		{
-			if (!this.closing && this.catalog is not null)
-				await this.LoadRunsAsync();
 			this.Message("操作已停止，已提交的帧可复用。");
 		}
 		catch (Exception ex)
 		{
-			this.Message(ex.GetBaseException().Message);
-			if (this.catalog is not null && !this.closing && this.operation is null)
-				await this.LoadRunsAsync();
+			this.ReportFailure(ex, "工作台操作");
+			return;
 		}
+		if (this.catalog is null || this.closing)
+			return;
+		try
+		{
+			await this.LoadRunsAsync();
+		}
+		catch (Exception ex)
+		{
+			this.ReportFailure(ex, "停止后刷新结果");
+		}
+	}
+
+	void ReportFailure(Exception error, string stage)
+	{
+		var logged = DeskLog.Write(this.settingsFolder,stage,this.runId,error:error);
+		if (this.closing)
+			return;
+		// Never show a prior run's labels or preview under the newly selected version.
+		if (this.current.Any(r => r.RunId != this.runId))
+		{
+			this.binding = true;
+			this.grid.ItemsSource = null;
+			this.current = [];
+			this.count = 0;
+			this.Get<Button>("Export").IsEnabled = false;
+			this.Get<TextBlock>("Count").Text = "加载失败";
+			this.Get<TextBlock>("Rates").Text = "可切换回文件索引";
+			this.picked.Clear();
+			this.SelectionInfo();
+			_ = this.PreviewAsync(null);
+		}
+		this.binding = false;
+		var button = this.Get<Button>("Diagnostics");
+		button.Content = "查看错误日志";
+		button.Foreground = Avalonia.Media.Brushes.Firebrick;
+		this.Message($"{stage}失败 · {error.GetBaseException().Message}   ·   {(logged ? "请查看本地错误日志" : "日志目录不可写")}");
 	}
 
 	async Task ImportAsync(string[] paths)
@@ -308,6 +342,11 @@ sealed partial class AnalysisWindow : Window
 		if (sender is not Button button)
 			return;
 		var name = button.Name;
+		if (name == "Diagnostics")
+		{
+			await this.GuardAsync(this.ShowDiagnosticsAsync);
+			return;
+		}
 		if (name == "Cancel")
 		{
 			this.operation?.Cancel();

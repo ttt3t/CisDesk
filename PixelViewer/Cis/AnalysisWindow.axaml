@@ -361,10 +361,11 @@
         </Border>
       </Border>
     </Grid>
-    <Grid Grid.Row="3" ColumnDefinitions="*,190,Auto" Margin="10,0" ColumnSpacing="12">
+    <Grid Grid.Row="3" ColumnDefinitions="*,190,Auto,Auto" Margin="10,0" ColumnSpacing="12">
       <TextBlock Name="Status" Classes="dim" Text="原图只读  ·  离线计算" TextTrimming="CharacterEllipsis"/>
       <ProgressBar Name="Progress" Grid.Column="1" Foreground="#205AB4" Height="5" VerticalAlignment="Center" Maximum="100"/>
-      <TextBlock Grid.Column="2" Name="Version" Classes="dim" Text="CIS Desk   1.4.1"/>
+      <Button Grid.Column="2" Name="Diagnostics" Click="OnAction" Content="诊断日志" FontSize="11" Padding="5,0" ToolTip.Tip="查看本机处理阶段和错误，不自动上传"/>
+      <TextBlock Grid.Column="3" Name="Version" Classes="dim" Text="CIS Desk   1.4.1"/>
     </Grid>
   </Grid>
 </Window>

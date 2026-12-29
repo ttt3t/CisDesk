@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
+using System;
 using System.IO;
 
 namespace Carina.PixelViewer.Cis;
@@ -21,6 +22,9 @@ public sealed class DeskApp : Application
 	{
 		if (this.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
 		{
+			var settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CisDesk");
+			AppDomain.CurrentDomain.UnhandledException += (_,e) =>
+				DeskLog.Write(settings,"未处理异常",0,error:e.ExceptionObject as Exception);
 			var project = desktop.Args is [var folder, ..] && File.Exists(Path.Combine(folder, "catalog.sqlite")) ? folder : null;
 			desktop.MainWindow = new AnalysisWindow(null, project, inputs: project is null ? desktop.Args : null);
 		}

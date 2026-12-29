@@ -124,7 +124,7 @@ public sealed partial class Catalog : IDisposable
 			foreach (var (runId,assetId) in legacyColors)
 			{
 				var frames = db.Query<(int Id,string Regions,double? Rg)>("""
-					SELECT f.FrameIndex,m.Regions,json_extract(m.Metrics,'$.rg') FROM FrameResult f
+					SELECT f.FrameIndex,m.Regions,CAST(json_extract(m.Metrics,'$.rg') AS REAL) FROM FrameResult f
 					JOIN FrameMeasurement m ON m.Key=f.MeasurementKey WHERE f.RunId=@runId AND f.AssetId=@assetId
 					""",new {runId,assetId},migration).Select(frame =>
 				{
