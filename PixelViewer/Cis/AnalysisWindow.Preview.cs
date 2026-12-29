@@ -328,8 +328,18 @@ sealed partial class AnalysisWindow
 			hint.IsVisible = false;
 			this.displayed = pixels;
 			var overlay = new List<Defect>(history.measured?.Details ?? []);
-			foreach (var region in history.measured?.Regions ?? [])
-				overlay.Add(new("roi", region.Rect.X, region.Rect.Y, region.Rect.Width, region.Rect.Height, 0, Reason: region.Name));
+			// Give coincident labels a single baseline, keeping every distinct measurement rectangle.
+			var areas = (history.measured?.Regions ?? []).Where(r => r.Rect.Width > 0 && r.Rect.Height > 0
+				&& !(r.Name is "All" or "Ratio" && r.Rect.Width == frame.Width && r.Rect.Height == frame.Height));
+			foreach (var group in areas.GroupBy(r => (r.Rect.X,r.Rect.Y)))
+			{
+				var label = string.Join(" · ",group.Select(r => r.Name));
+				foreach (var rect in group.Select(r => r.Rect).Distinct())
+				{
+					overlay.Add(new("roi", rect.X, rect.Y, rect.Width, rect.Height, 0, Reason: label));
+					label = "";
+				}
+			}
 			foreach (var review in history.reviews)
 				overlay.Add(new("review", review.X, review.Y, 1, 1, 0, Reason: review.Note));
 			foreach (var change in history.changes.Where(c => c.Change != "仍存在"))

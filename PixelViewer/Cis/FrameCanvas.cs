@@ -233,7 +233,7 @@ sealed class FrameCanvas : Control
 				if (d.Kind is "cluster" or "roi")
 				{
 					context.DrawRectangle(null, d.Kind == "roi" ? dark : cluster, new Rect(a, b).Normalize().Inflate(Math.Max(3, s / 2)));
-					if (this.Layers.Contains("编号"))
+					if (this.Layers.Contains("编号") && (d.Kind != "roi" || d.Reason.Length > 0))
 						context.DrawText(new FormattedText(d.Kind == "roi" ? d.Reason : $"#{d.Cluster}", CultureInfo.CurrentCulture,
 							FlowDirection.LeftToRight, Typeface.Default, 12, Brushes.White), a);
 				}

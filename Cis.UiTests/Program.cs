@@ -230,6 +230,8 @@ static class Program
 			Click(layerDialog,"确定");
 			await Task.Delay(180);
 			large.Get<CheckBox>("Marks").IsChecked = true;
+			var labelsAtOrigin=large.Get<FrameCanvas>("CanvasB").Details.Where(d=>d.Kind=="roi" && d.X==0 && d.Y==0 && d.Reason!="").ToArray();
+			Check(labelsAtOrigin.Length==1 && labelsAtOrigin[0].Reason.Contains("TL"), "Overlapping ROI labels at file origin");
 			await ShotAsync(large,"06-large");
 			large.Get<TabControl>("Details").SelectedIndex=6;
 			large.Get<ComboBox>("MapKind").SelectedIndex=1;
