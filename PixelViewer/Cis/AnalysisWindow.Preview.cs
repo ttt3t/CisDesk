@@ -331,10 +331,10 @@ sealed partial class AnalysisWindow
 			// Give coincident labels a single baseline, keeping every distinct measurement rectangle.
 			var areas = (history.measured?.Regions ?? []).Where(r => r.Rect.Width > 0 && r.Rect.Height > 0
 				&& !(r.Name is "All" or "Ratio" && r.Rect.Width == frame.Width && r.Rect.Height == frame.Height));
-			foreach (var group in areas.GroupBy(r => (r.Rect.X,r.Rect.Y)))
+			foreach (var originGroup in areas.GroupBy(r => (r.Rect.X,r.Rect.Y)))
 			{
-				var label = string.Join(" · ",group.Select(r => r.Name));
-				foreach (var rect in group.Select(r => r.Rect).Distinct())
+				var label = string.Join(" · ",originGroup.Select(r => r.Name));
+				foreach (var rect in originGroup.Select(r => r.Rect).Distinct())
 				{
 					overlay.Add(new("roi", rect.X, rect.Y, rect.Width, rect.Height, 0, Reason: label));
 					label = "";
