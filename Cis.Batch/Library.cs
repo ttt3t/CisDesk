@@ -19,6 +19,15 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 	static readonly Regex capture = new(@"(?:^|/)(?<site>\d{1,3})/(?:[^/]+/)?|(?<lot>[A-Z]{2,5}\d{4})-(?<wafer>\d+[A-Z]\d+)|(?<![a-z0-9])xPos_(?<die_x>-?\d+)_yPos_(?<die_y>-?\d+)(?![a-z0-9])|(?<![a-z0-9])hBin_?(?<hbin>\d+)(?![a-z0-9])|(?<![a-z0-9])sBin_?(?<sbin>\d+)(?![a-z0-9])",
 		RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+	/// <summary>Number of revisions whose brightness was reused during the last recognition.</summary>
+	public int ReusedReadings { get; private set; }
+
+	/// <summary>Number of source revisions reopened for inspection during recognition.</summary>
+	public int InspectedFiles { get; private set; }
+
+	/// <summary>Number of in-scope RAW revisions eligible for recognition.</summary>
+	public int RecognitionTotal { get; private set; }
+
 	/// <summary>Files enumerated but excluded from the image index in this scan.</summary>
 	public int SkippedFiles { get; private set; }
 
@@ -203,24 +212,51 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 	}
 
 	// Inspect every revision independently before comparing whole-frame means by resolution.
-	public void Recognize(CancellationToken ct, Action<int>? progress = null, bool force = false, bool applyRules = true)
+	public void Recognize(CancellationToken ct, Action<int>? progress = null, bool force = false, bool applyRules = true,
+		IReadOnlySet<long>? revisions = null)
 	{
+		this.ReusedReadings = 0;
+		this.InspectedFiles = 0;
 		var rules = catalog.Rules();
 		var fallback = catalog.DefaultLayout();
 		var sizeText = catalog.Preference("raw-sizes") ?? DefaultSizes;
 		var sizes = ParseSizes(sizeText);
-		var rows = catalog.Query(0, new(Group: "RAW"), 0, -1, false, ct: ct).Rows;
+		var rows = catalog.Query(0, new(Group: "RAW"), 0, -1, false, ct: ct, inspectPriorLayout: true).Rows;
 		var samples = new List<(ResultRow Row, Layout Layout, bool Uncertain)>();
 		var readings = new List<ScanReading>();
 		var ambiguous = new List<(ResultRow Row, RawLayoutDetection Detection)>();
 		var unboundKey = Recipe.Digest("mean-v3/" + sizeText);
-		var work = rows.Where(r => r.Issue.Length == 0 || r.Issue.StartsWith("规则")).ToArray();
+		var work = rows.Where(r => (r.Issue.Length == 0 || r.Issue.StartsWith("规则"))
+			&& (revisions is null || revisions.Contains(r.Revision))).ToArray();
+		this.RecognitionTotal = work.Length;
+		progress?.Invoke(0);
+		var affectedSizes = new HashSet<(int Width, int Height)>();
+		var borrowed = new HashSet<long>();
+		if (revisions is not null)
+		{
+			// Other files can affect the same resolution's split. Use their index only, never open their RAWs.
+			foreach (var row in rows)
+			{
+				ct.ThrowIfCancellationRequested();
+				if (row.PreviewLayout is null || row.ScanMean is null)
+					continue;
+				var prior = JsonSerializer.Deserialize<Layout>(row.PreviewLayout, Recipe.Json)!;
+				if (revisions.Contains(row.Revision))
+					affectedSizes.Add((prior.Width, prior.Height));
+				else if (row.Template is null || row.Template == row.PreviewLayout)
+				{
+					if (row.Signature == "peer")
+						borrowed.Add(row.Revision);
+					samples.Add((row, prior, row.Signature?.EndsWith("/estimated", StringComparison.Ordinal) == true));
+				}
+			}
+		}
 		var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
 		var inspected = 0;
-		foreach (var chunk in work.Chunk(32))
+		foreach (var chunk in work.Chunk(revisions is null ? 32 : 8))
 		{
 			// Decode on a bounded set of workers. Group membership is resolved only after all files have been checked.
-			var outcomes = new (Layout? Input, bool Uncertain, RawLayoutDetection? Ambiguous)[chunk.Length];
+			var outcomes = new (Layout? Input, bool Uncertain, RawLayoutDetection? Ambiguous, bool Reused)[chunk.Length];
 			Parallel.For(0, chunk.Length, parallel, i =>
 			{
 				gate?.Wait(ct);
@@ -229,7 +265,11 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 			for (var i = 0; i < chunk.Length; ++i)
 			{
 				var row = chunk[i];
-				var (layout, uncertain, unresolved) = outcomes[i];
+				var (layout, uncertain, unresolved, reused) = outcomes[i];
+				if (reused)
+					++this.ReusedReadings;
+				else
+					++this.InspectedFiles;
 				if (row.ScanMean is not null && layout is not null)
 					samples.Add((row, layout, uncertain));
 				else if (unresolved is not null)
@@ -241,7 +281,7 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 			progress?.Invoke(inspected);
 		}
 
-		(Layout?, bool, RawLayoutDetection?) Inspect(ResultRow row)
+		(Layout?, bool, RawLayoutDetection?, bool) Inspect(ResultRow row)
 		{
 			var matching = rules.Where(r => r.Matches(row.RelativePath) && r.Plan.Input!.Fits(row.Bytes)).Take(2).ToArray();
 			var input = row.Template is not null && row.LayoutSource != "规则" ? JsonSerializer.Deserialize<Layout>(row.Template, Recipe.Json)
@@ -249,49 +289,56 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 			var signature = input is null ? unboundKey : Recipe.Digest("mean-v3/" + JsonSerializer.Serialize(input, Recipe.Json));
 			var uncertain = row.Signature == signature + "/estimated";
 			RawLayoutDetection? unresolved = null;
-			if (!force && (row.Signature == signature || uncertain) && row.PreviewLayout is not null && row.ScanMean.HasValue)
-				input = JsonSerializer.Deserialize<Layout>(row.PreviewLayout, Recipe.Json);
-			else
+			if (!force && row.PreviewLayout is not null && row.ScanMean.HasValue && row.ScanSaturation.HasValue)
 			{
-				row.ScanMean = null;
-				row.ScanSaturation = null;
-				row.Prediction = null;
-				row.Signature = signature;
-				row.PreviewLayout = null;
-				uncertain = false;
-				try
+				var prior = JsonSerializer.Deserialize<Layout>(row.PreviewLayout, Recipe.Json)!;
+				if (row.Signature == signature || uncertain)
+					return (prior, uncertain, null, true);
+				if (input is not null && input.SameBrightnessSamples(prior, row.Bytes))
 				{
-					using var stream = File.OpenRead(row.PathName);
-					if (input is null && (row.Extension != ".bin" || Regex.IsMatch(row.Name, @"\d{2,5}[xX×]\d{2,5}")))
-					{
-						var detection = RawLayoutDetection.Detect(stream, row.PathName, ct, sizes, true);
-						if (detection is { AutoApply:true })
-						{
-							input = detection.Candidates[0].AsLayout();
-							uncertain = detection.IsUncertain;
-						}
-						else if (detection is not null && row.Extension == ".raw")
-							unresolved = detection;
-					}
-					if (input is not null && input.Fits(stream.Length) && stream.Length == row.Bytes)
-					{
-						ReadMean(row, input, stream, ct);
-						if (uncertain)
-							row.Signature = signature + "/estimated";
-					}
-				}
-				catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or OverflowException)
-				{
-					row.Suggestion = "冲突";
+					// An explicit CFA choice supersedes a provisional layout but preserves raw brightness.
+					row.Signature = signature;
+					row.PreviewLayout = JsonSerializer.Serialize(input, Recipe.Json);
+					return (input, false, null, true);
 				}
 			}
-			return (input, uncertain, unresolved);
+			row.ScanMean = null;
+			row.ScanSaturation = null;
+			row.Prediction = null;
+			row.Signature = signature;
+			row.PreviewLayout = null;
+			uncertain = false;
+			try
+			{
+				using var stream = File.OpenRead(row.PathName);
+				if (input is null && (row.Extension != ".bin" || Regex.IsMatch(row.Name, @"\d{2,5}[xX×]\d{2,5}")))
+				{
+					var detection = RawLayoutDetection.Detect(stream, row.PathName, ct, sizes, true);
+					if (detection is { AutoApply:true })
+					{
+						input = detection.Candidates[0].AsLayout();
+						uncertain = detection.IsUncertain;
+					}
+					else if (detection is not null && row.Extension == ".raw")
+						unresolved = detection;
+				}
+				if (input is not null && input.Fits(stream.Length) && stream.Length == row.Bytes)
+				{
+					ReadMean(row, input, stream, ct);
+					if (uncertain)
+						row.Signature = signature + "/estimated";
+				}
+			}
+			catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or OverflowException)
+			{
+				row.Suggestion = "冲突";
+			}
+			return (input, uncertain, unresolved, false);
 		}
 
 		// Resolve flat frames only when independent evidence agrees on a single candidate.
 		// Never use a borrowed layout as evidence for another file or as a formal binding.
-		var borrowed = new HashSet<long>();
-		var peers = samples.Where(s => s.Row.Extension == ".raw" && s.Layout.FrameCount == 1
+		var peers = samples.Where(s => !borrowed.Contains(s.Row.Revision) && s.Row.Extension == ".raw" && s.Layout.FrameCount == 1
 				&& s.Layout is { FileHeaderBytes: 0, FileTrailerBytes: 0 })
 			.GroupBy(s => s.Row.Bytes).Where(g => g.Count() >= 2)
 			.ToDictionary(g => g.Key, g => g.Select(s => (s.Layout.Width, s.Layout.Height, s.Layout.Format,
@@ -328,8 +375,12 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 			readings.Add(new(row.Revision, row.Signature!, null, null, null, null, null, "低", "候选不唯一，请核对模板"));
 		}
 
+		if (revisions is not null)
+			affectedSizes.UnionWith(samples.Where(s => revisions.Contains(s.Row.Revision)).Select(s => (s.Layout.Width,s.Layout.Height)));
 		foreach (var group in samples.GroupBy(s => (s.Layout.Width, s.Layout.Height)))
 		{
+			if (revisions is not null && !affectedSizes.Contains(group.Key))
+				continue;
 			ct.ThrowIfCancellationRequested();
 			var key = $"mean/{group.Key.Width}x{group.Key.Height}";
 			var custom = catalog.Preference(key);
@@ -363,7 +414,7 @@ public sealed class Library(Catalog catalog, ManualResetEventSlim? gate = null)
 		}
 		catalog.SaveReadings(readings);
 		if (applyRules && rules.Length > 0)
-			catalog.ApplyRules(rows, rules, ct);
+			catalog.ApplyRules(work, rules, ct);
 	}
 
 	// Only publish evidence from a complete revision of the source.

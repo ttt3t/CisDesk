@@ -114,13 +114,15 @@ sealed partial class RecipeEditor
 		}
 		var mean = this.Check("UseMean").IsChecked == true;
 		var plan = sample.ForRun(test ? this.editing : this.saved,mean);
-		var temporary = !test && this.action is FileAction.Layout or FileAction.Default || simulate;
+		var temporary = simulate || !test && this.action is FileAction.Layout or FileAction.Default
+			&& (this.dirtyLayout || this.baseline is null);
 		if (temporary && sample.Raw)
 			plan = plan with { Input = this.layout };
 		var previewOnly = sample.Raw && (plan.Input is null || plan.Input.CfaAtFileOrigin=="UNKNOWN");
 		if (previewOnly && plan.Input is null)
 			plan = sample.PreviewRecipe(plan);
-		this.Text("TrialTitle").Text = test ? "上次试算 · 正在更新" : "候选预览 · 未应用";
+		var previewTitle = temporary ? "候选预览 · 未应用" : sample.Raw ? "已生效 · 解析预览" : "图像预览";
+		this.Text("TrialTitle").Text = test ? "上次试算 · 正在更新" : previewTitle;
 		var scene = plan.Scene switch { "flat"=>"亮场", "dark"=>"暗场", _=>"未确认" };
 		this.Text("Source").Text = $"帧 {index+1}   ·   {(simulate ? "模拟新解析" : temporary || previewOnly ? "候选预览" : sample.Template is not null ? sample.LayoutSource : sample.Raw ? "项目默认" : sample.Type)}   ·   {scene}\n"
 			+ (sample.Raw && plan.Input is not null ? LayoutLabel(plan.Input) : sample.Name);
@@ -151,7 +153,7 @@ sealed partial class RecipeEditor
 			{
 				foreach (var value in this.values.Values)
 					value.Text = "—";
-				this.Text("TrialTitle").Text = previewOnly ? "仅预览 · 请确认解析与 CFA" : "候选预览 · 未应用";
+				this.Text("TrialTitle").Text = previewOnly ? "仅预览 · 请确认解析与 CFA" : previewTitle;
 				this.calculation = this.Text("TrialValue").Text = $"{sample.Name}\n{sample.Bytes:N0} B   ·   {sample.SceneGroup}\n{sample.Evidence}";
 			}
 			else

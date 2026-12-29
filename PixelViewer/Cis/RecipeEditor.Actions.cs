@@ -26,6 +26,11 @@ namespace Carina.PixelViewer.Cis;
 
 sealed partial class RecipeEditor
 {
+	// The worker reports snapshots. A UI timer paints the newest one without queuing a callback per file.
+	sealed record OperationStep(string Title, int Done = 0, int Total = 0, string Detail = "");
+
+	volatile OperationStep step = new("");
+
 	async Task ShowTextAsync(string title,string text)
 	{
 		var dialog = new DeskDialog(title,760,510);
@@ -88,13 +93,14 @@ sealed partial class RecipeEditor
 				var written = scope.Where(r=>Catalog.SkipReason(r,template,scene,single) is null).ToArray();
 				await this.MutateAsync(()=>
 				{
-					this.db.Confirm(scope,template,scene,single);
+					this.db.Confirm(scope,template,scene,single, n =>
+						this.step = new(choice == FileAction.Scene ? "写入场景" : "核对并写入解析",n,expected));
 					if (choice == FileAction.Scene)
 						this.dirtyScene = false;
 					else
 						this.dirtyLayout = false;
 					this.receipt = $"上次操作 · 已应用 {expected} 张\n"+string.Join("\n",written.Select(r=>r.RelativePath));
-				},$"已应用 {expected} 张，跳过 {scope.Length-expected} 张 · 可查看明细或撤销",refresh:choice!=FileAction.Scene);
+				},$"已应用 {expected} 张，跳过 {scope.Length-expected} 张 · 可查看明细或撤销",refresh:choice!=FileAction.Scene, revisions:written.Select(r=>r.Revision).ToHashSet());
 			}
 		}
 		if (!this.dirtyLayout && !this.dirtyScene && this.changed.Count==0)
@@ -104,7 +110,8 @@ sealed partial class RecipeEditor
 		}
 	}
 
-	async Task MutateAsync(Action update,string message,bool force=false,bool refresh=true,bool run=false)
+	async Task MutateAsync(Action update, string message, bool force = false, bool refresh = true, bool run = false,
+		IReadOnlySet<long>? revisions = null)
 	{
 		if (this.writing)
 			return;
@@ -114,24 +121,65 @@ sealed partial class RecipeEditor
 		var scroll = this.Get<ScrollViewer>("Scroller").Offset;
 		var sample = this.Sample?.Id;
 		var frame = this.FrameIndex;
-		this.Button("Primary").IsEnabled = false;
-		this.Button("Primary").Content = "正在核对";
-		this.Get<Grid>("Columns").IsEnabled = false;
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+		var strip = this.Get<StackPanel>("OperationProgress");
+		var bar = this.Get<ProgressBar>("OperationBar");
+		var stage = this.Text("OperationStage");
+		var count = this.Text("OperationCount");
+		var elapsed = this.Text("OperationTime");
+		var controls = new Control[] { this.Get<Border>("EditorToolbar"), this.Get<StackPanel>("SelectionBar"),
+			this.Get<Grid>("Columns"), this.Get<StackPanel>("EditorActions") };
+		foreach (var control in controls)
+			control.IsEnabled = false;
+		this.step = revisions is null ? new("准备更新") : new(refresh ? "核对并写入解析" : "写入场景",0,revisions.Count);
+		this.Button("Primary").Content = "正在处理…";
+		this.Feedback(run ? "按已保存的自动规则执行。" : "正在更新项目，原图保持只读。");
+		strip.IsVisible = true;
+		void Paint()
+		{
+			var state = this.step;
+			stage.Text = state.Title;
+			bar.IsIndeterminate = state.Total == 0;
+			if (state.Total > 0)
+			{
+				bar.Value = 100d * state.Done / state.Total;
+				count.Text = $"{state.Done:N0} / {state.Total:N0} 张    {bar.Value:F0}%     {state.Detail}";
+			}
+			else
+				count.Text = state.Detail;
+			elapsed.Text = $"已用 {watch.Elapsed.TotalSeconds:F1} 秒";
+		}
+		Paint();
+		var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+		timer.Tick += (_,_) => Paint();
+		timer.Start();
 		var error = "";
+		var lib = new Library(this.db);
+		string Brightness() => $"亮度复用 {lib.ReusedReadings:N0} 张，重读 {lib.InspectedFiles:N0} 张";
 		try
 		{
-			await Task.Run(async ()=>
+			await Task.Run(async () =>
 			{
 				update();
-				var lib = new Library(this.db);
 				if (refresh)
-					lib.Recognize(CancellationToken.None,force:force,applyRules:run || force);
+				{
+					this.step = new("读取索引");
+					lib.Recognize(CancellationToken.None, n =>
+					{
+						this.step = n < lib.RecognitionTotal ? new("核对画面亮度",n,lib.RecognitionTotal,Brightness())
+							: new("更新亮暗场分组",Detail:Brightness());
+					},force:force,applyRules:run || force,revisions:revisions);
+				}
 				if (run)
 				{
+					this.step = new("核对自动规则");
 					using var engine = new BatchEngine(this.db);
-					this.PublishedRun = await lib.AutoAnalyzeAsync(engine,2,null,CancellationToken.None);
+					this.PublishedRun = await lib.AutoAnalyzeAsync(engine,2,p =>
+						this.step = new($"自动分析 #{p.RunId}",p.Finished,p.Total,p.File),CancellationToken.None);
 				}
+				this.step = new("刷新文件列表",Detail:refresh ? Brightness() : "");
 				this.rows = this.db.Query(0,new(),0,-1,false).Rows;
+				this.saved = this.db.CurrentPlan();
 			});
 		}
 		catch (Exception ex)
@@ -140,10 +188,13 @@ sealed partial class RecipeEditor
 		}
 		finally
 		{
+			timer.Stop();
 			this.writing = false;
-			this.Get<Grid>("Columns").IsEnabled = true;
+			bar.IsIndeterminate = false;
+			strip.IsVisible = false;
+			foreach (var control in controls)
+				control.IsEnabled = true;
 		}
-		this.saved = this.db.CurrentPlan();
 		this.knownLayouts.Clear();
 		this.SyncGroups(scope);
 		var selected = Array.FindIndex(this.samples,r=>r.Id==sample);
@@ -154,7 +205,9 @@ sealed partial class RecipeEditor
 				this.Box("SampleFrame").SelectedIndex=frame;
 		}
 		this.Get<ScrollViewer>("Scroller").Offset=scroll;
-		this.Feedback(error.Length>0 ? error : message+(run ? $" · 运行 #{this.PublishedRun}" : " · 未启动分析。"),error.Length>0);
+		var stats = refresh ? $" · {Brightness()}" : "";
+		this.Feedback(error.Length>0 ? error : $"{message}{stats} · 用时 {watch.Elapsed.TotalSeconds:F1} 秒"
+			+ (run ? $" · 运行 #{this.PublishedRun}" : " · 未启动分析。"), error.Length>0);
 	}
 
 	async Task AskCloseAsync()

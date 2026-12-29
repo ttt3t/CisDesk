@@ -26,7 +26,7 @@ static class Program
 	{
 		var artifacts = Path.GetFullPath(args.FirstOrDefault() ?? "artifacts");
 		Directory.CreateDirectory(artifacts);
-		using var end = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+		using var end = new CancellationTokenSource(TimeSpan.FromMinutes(args.Contains("--progress") ? 8 : 2));
 		var success = false;
 		AppBuilder.Configure<DeskApp>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
 			.SetupWithoutStarting();
@@ -97,6 +97,83 @@ static class Program
 			Console.WriteLine($"Copy {clone} · {oldRuns.Count} runs, {colors.Length} derived color summaries. New export {target}");
 			return;
 		}
+		// A large, already indexed group exercises the same apply button as a user choosing the CFA.
+		if (folderToInspect == "--progress")
+		{
+			var source = Path.Combine(output,"images");
+			using var db = new Catalog(project);
+			var library = new Library(db);
+			var elapsed = System.Diagnostics.Stopwatch.StartNew();
+			await Task.Run(() => library.Import([ source ],null,CancellationToken.None));
+			var all = db.Query(0,new(),0,-1).Rows;
+			var largest = all.Where(r => r.Raw).GroupBy(r => (r.Bytes,r.Extension)).MaxBy(g => g.Key.Bytes)!;
+			Console.WriteLine($"Initial scan: {all.Count} files in {elapsed.Elapsed.TotalSeconds:F2}s. Target: {largest.Count()} x {largest.Key.Bytes} bytes");
+			Check(largest.All(r => r.ScanMean.HasValue && r.PreviewLayout is not null),"Expected automatic RAW detection");
+			var first = largest.First();
+			window.Show();
+			var edit = new RecipeEditor(db,all,first,0,[],all.Select(r => r.Id).ToHashSet(),false,"layout");
+			var closed = edit.ShowDialog(window);
+			await Task.Delay(500);
+			var scopes = edit.Get<ComboBox>("ScopeChoice");
+			scopes.SelectedIndex = scopes.Items.Cast<string>().ToList().FindIndex(v => v.StartsWith(first.Extension+" · ") && v.Contains(first.Bytes.ToString("N0")));
+			Field<ComboBox>(edit,"layout.cfaAtFileOrigin").SelectedIndex=4;
+			PressButton(edit,"Adopt");
+			await Task.Delay(650);
+			Check(edit.Get<Button>("Primary").Content as string == $"应用解析到 {largest.Count()} 个文件", "Group count mismatch");
+			var strip = edit.Get<StackPanel>("OperationProgress");
+			var bar = edit.Get<ProgressBar>("OperationBar");
+			elapsed.Restart();
+			PressButton(edit,"Primary");
+			Check(strip.IsVisible && !edit.Get<Button>("Primary").IsEffectivelyEnabled,"Missing immediate progress or duplicate action blocked incorrectly");
+			var captured=false;
+			var ticks=0;
+			while (strip.IsVisible && elapsed.Elapsed.TotalSeconds<180)
+			{
+				await Task.Delay(20);
+				++ticks;
+				if (!captured && strip.IsVisible && !bar.IsIndeterminate && bar.Value is >0 and <100)
+				{
+					using var snapshot=edit.CaptureRenderedFrame()!;
+					snapshot.Save(Path.Combine(output,"applying.png"),new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+					captured=true;
+				}
+			}
+			var feedback = edit.Get<TextBlock>("Feedback").Text!;
+			Console.WriteLine($"Apply: {elapsed.Elapsed.TotalSeconds:F3}s · UI ticks {ticks} · {feedback}");
+			Check(!strip.IsVisible && edit.Get<Button>("Primary").IsEffectivelyEnabled && feedback.Contains("重读 0 张"),"CFA change read RAWs or UI was not restored");
+			Check(db.Query(0,new(),0,-1).Rows.Count(r => r.Template?.Contains("BGGR")==true)==largest.Count(),"Unexpected group membership after CFA apply");
+			await Task.Delay(450);
+			await ShotAsync(edit,"done");
+			Check(edit.Get<TextBlock>("TrialTitle").Text=="已生效 · 解析预览","Stale candidate label after a successful apply");
+
+			// A different white level changes saturation and requires new readings.
+			Field<TextBox>(edit,"layout.whiteLevelDn").Text="600";
+			PressButton(edit,"Primary");
+			await Task.Delay(150);
+			var overwrite = edit.OwnedWindows.OfType<DeskDialog>().Single();
+			Click(overwrite,$"应用解析到 {largest.Count()} 个文件");
+			elapsed.Restart();
+			await Task.Delay(80);
+			var sampled=false;
+			while (strip.IsVisible && elapsed.Elapsed.TotalSeconds<180)
+			{
+				await Task.Delay(35);
+				if (!sampled && strip.IsVisible && edit.Get<TextBlock>("OperationStage").Text=="核对画面亮度" && bar.Value is >20 and <95)
+				{
+					using var snapshot=edit.CaptureRenderedFrame()!;
+					snapshot.Save(Path.Combine(output,"reading.png"),new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+					sampled=true;
+				}
+			}
+			var slow = edit.Get<TextBlock>("Feedback").Text!;
+			Console.WriteLine($"Changed white level: {elapsed.Elapsed.TotalSeconds:F3}s · {slow}");
+			Check(!strip.IsVisible && slow.Contains($"重读 {largest.Count():N0} 张") && db.Runs().Count==0,"White level was not remeasured");
+			edit.Close();
+			await closed;
+			window.Close();
+			return;
+		}
+
 		if (folderToInspect == "--review")
 		{
 			var directory = Directory.CreateDirectory(Path.Combine(output,"group-"+Guid.NewGuid().ToString("N"))).FullName;
@@ -546,6 +623,8 @@ static class Program
 		await Task.Delay(250);
 		Click(settingsDialog.OwnedWindows.OfType<DeskDialog>().Single(),"应用解析到 3 个文件");
 		await Task.Delay(850);
+		Check(!settingsDialog.Get<StackPanel>("OperationProgress").IsVisible &&
+			settingsDialog.Get<TextBlock>("Feedback").Text!.Contains("亮度复用 3 张，重读 0 张"),"Missing CFA cache feedback");
 		var applied = again.Project!.Query(0, new()).Rows;
 		Check(applied.Count(r => r.Raw && r.Template?.Contains("RGGB") == true) == 3 && applied.Single(r => !r.Raw).Template is null,
 			"Binding missed the selected size group or affected JPEG.");

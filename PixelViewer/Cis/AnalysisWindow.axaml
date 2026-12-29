@@ -364,7 +364,7 @@
     <Grid Grid.Row="3" ColumnDefinitions="*,190,Auto" Margin="10,0" ColumnSpacing="12">
       <TextBlock Name="Status" Classes="dim" Text="原图只读  ·  离线计算" TextTrimming="CharacterEllipsis"/>
       <ProgressBar Name="Progress" Grid.Column="1" Foreground="#205AB4" Height="5" VerticalAlignment="Center" Maximum="100"/>
-      <TextBlock Grid.Column="2" Name="Version" Classes="dim" Text="CIS Desk   1.4.0"/>
+      <TextBlock Grid.Column="2" Name="Version" Classes="dim" Text="CIS Desk   1.4.1"/>
     </Grid>
   </Grid>
 </Window>

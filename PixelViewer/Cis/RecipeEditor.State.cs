@@ -119,9 +119,14 @@ sealed partial class RecipeEditor
 			this.candidates.Add(this.baseline);
 		foreach (var r in this.db.Rules())
 			this.candidates.Add(r.Plan.Input!);
-		this.UpdateCandidates();
 		if (sample is { Raw:true,Issue:"" })
-			_ = this.FindCandidatesAsync(sample);
+		{
+			if (sample.Revision == this.candidateRevision)
+				this.candidates.AddRange(this.lastCandidates);
+			else
+				_ = this.FindCandidatesAsync(sample);
+		}
+		this.UpdateCandidates();
 		var proposed = this.baseline ?? this.candidates.FirstOrDefault() ?? this.saved.Input;
 		if (!this.dirtyLayout)
 		{
@@ -139,6 +144,9 @@ sealed partial class RecipeEditor
 		this.Refresh();
 	}
 
+	long candidateRevision;
+	Layout[] lastCandidates = [];
+
 	async Task FindCandidatesAsync(ResultRow sample)
 	{
 		var known = Library.ParseSizes(this.db.Preference("raw-sizes") ?? Library.DefaultSizes);
@@ -152,7 +160,9 @@ sealed partial class RecipeEditor
 			if (this.Sample != sample || !this.IsVisible || detected is null)
 				return;
 			var index = this.Box("Candidates").SelectedIndex;
-			this.candidates.AddRange(detected.Candidates.Select(c=>c.AsLayout()).OfType<Layout>());
+			this.candidateRevision = sample.Revision;
+			this.lastCandidates = detected.Candidates.Select(c=>c.AsLayout()).OfType<Layout>().ToArray();
+			this.candidates.AddRange(this.lastCandidates);
 			this.UpdateCandidates();
 			if (index >= 0)
 				this.Box("Candidates").SelectedIndex=index;

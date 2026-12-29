@@ -132,12 +132,13 @@ public sealed partial class Catalog
 		return null;
 	}
 
-	public (int Applied, int Skipped) Confirm(IReadOnlyList<ResultRow> rows, Layout? layout, string? scene, bool? direct = null)
+	public (int Applied, int Skipped) Confirm(IReadOnlyList<ResultRow> rows, Layout? layout, string? scene, bool? direct = null, Action<int>? progress = null)
 	{
 		layout?.Validate();
 		var single = direct ?? rows.Count == 1;
 		var applied = 0;
 		var rules = layout is null && scene is null ? this.Rules() : [];
+		var sharedTemplate = layout is null ? null : JsonSerializer.Serialize(layout, Recipe.Json);
 		this.Write((db, tx) =>
 		{
 			foreach (var row in rows.DistinctBy(r => r.Id))
@@ -158,7 +159,7 @@ public sealed partial class Catalog
 				var selectedScene = scene == "mean" ? row.Prediction switch { "Dark" => "dark", "Light" => "flat", _ => null } : scene;
 				var matches = rules.Where(rule => rule.Matches(row.RelativePath) && rule.Plan.Input!.Fits(row.Bytes)).Take(2).ToArray();
 				var assigned = matches.Length==1 ? matches[0].Plan.Input : layout;
-				var template = assigned is null ? null : JsonSerializer.Serialize(assigned,Recipe.Json);
+				var template = matches.Length == 1 ? JsonSerializer.Serialize(assigned,Recipe.Json) : sharedTemplate;
 				int? frames = assigned?.ResolveFrames(row.Bytes);
 				var source = matches.Length==1 ? "规则" : single ? Locked : "组确认";
 				var id = row.Revision;
@@ -186,8 +187,11 @@ public sealed partial class Catalog
 					db.Execute("UPDATE Recognition SET SceneSource=@source,AutoPlan=NULL,RuleName=NULL WHERE Revision=@id", new { id, source }, tx);
 				}
 				++applied;
+				if (applied % 16 == 0)
+					progress?.Invoke(applied);
 			}
 		});
+		progress?.Invoke(applied);
 		return (applied, rows.Count - applied);
 	}
 

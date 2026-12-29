@@ -54,6 +54,15 @@ public sealed record Layout
 		return payload > 0 && payload % unit == 0 && payload / unit <= 100000 && (this.FrameCount == 0 || payload / unit == this.FrameCount);
 	}
 
+	/// <summary>Whole-frame mean and saturation use decoded DN and white level, before CFA, black or ROI processing.</summary>
+	public bool SameBrightnessSamples(Layout previous, long size) =>
+		this.Format == previous.Format && this.Width == previous.Width && this.Height == previous.Height &&
+		this.RowStrideBytes == previous.RowStrideBytes && this.Bits == previous.Bits &&
+		this.BigEndian == previous.BigEndian && this.LeftAligned == previous.LeftAligned &&
+		this.FileHeaderBytes == previous.FileHeaderBytes && this.FileTrailerBytes == previous.FileTrailerBytes &&
+		this.FrameGapBytes == previous.FrameGapBytes && this.WhiteLevelDn == previous.WhiteLevelDn &&
+		this.Fits(size) && previous.Fits(size) && this.ResolveFrames(size) == previous.ResolveFrames(size);
+
 	public int ResolveFrames(long size)
 	{
 		checked

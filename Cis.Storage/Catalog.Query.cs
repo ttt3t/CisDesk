@@ -12,7 +12,7 @@ public sealed partial class Catalog
 		"DetectedFormat", "LayoutSource", "SceneSource", "LayoutState", "RuleName", "DirectoryName", "Previous", "ImageBad", "Horizontal", "Vertical", "RawBad", "RawRows", "RawColumns", "ScanMean", "ScanSaturation", "Confidence", "Prediction", "CutDn", "CsRgMin", "CsRgMax", "CsBgMin", "CsBgMax", "WorstCorner" ];
 
 	public (int Count, List<ResultRow> Rows) Query(long runId, Filter filter, int offset = 0, int limit = 200, bool count = true,
-		Distribution? facets = null, CancellationToken ct = default, string? choicesFor = null)
+		Distribution? facets = null, CancellationToken ct = default, string? choicesFor = null, bool inspectPriorLayout = false)
 	{
 		// Both runs are matched by asset, revision and comparable geometry, never just the leaf name.
 		using var db = this.Open();
@@ -45,6 +45,8 @@ public sealed partial class Catalog
 		var width = runId == 0 ? "coalesce(rec.Width,json_extract(e.PreviewLayout,'$.width'))" : "i.Width";
 		var height = runId == 0 ? "coalesce(rec.Height,json_extract(e.PreviewLayout,'$.height'))" : "i.Height";
 		var validRg = "a.Type='RAW' AND " + scene + "='flat' AND (i.Status IN ('PASS','FAIL','仅统计') OR json_extract(p.Json,'$.schemaVersion')=2)";
+		// Only recognition may inspect the old layout of this same revision, before validating its sample mapping.
+		var readingGuard = inspectPriorLayout ? "" : "AND (a.Template IS NULL OR a.Template=e.PreviewLayout)";
 		var query = $$"""
 			SELECT a.Id, a.RootId, r.Path Root, a.RelativePath, a.Type, v.Id Revision, v.Bytes, v.Stamp, v.Hash,
 				CASE WHEN v.Id<>a.Revision THEN '旧修订' ELSE a.Issue END Issue,
@@ -95,7 +97,7 @@ public sealed partial class Catalog
 			LEFT JOIN RunItem b ON b.AssetId=a.Id AND b.RunId=@compare
 			JOIN SourceRevision v ON v.Id=coalesce(i.Revision,b.Revision,a.Revision)
 			LEFT JOIN Recognition rec ON rec.Revision=v.Id
-			LEFT JOIN ScanReading e ON @runId=0 AND e.Revision=a.Revision AND a.Issue='' AND (a.Template IS NULL OR a.Template=e.PreviewLayout)
+			LEFT JOIN ScanReading e ON @runId=0 AND e.Revision=a.Revision AND a.Issue='' {{readingGuard}}
 			LEFT JOIN RecipeSnapshot p ON p.Id=i.PlanId LEFT JOIN RecipeSnapshot q ON q.Id=b.PlanId
 			LEFT JOIN Review rev ON rev.Id=(SELECT Id FROM Review WHERE AssetId=a.Id ORDER BY Id DESC LIMIT 1)
 			WHERE {{member}}
